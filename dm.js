@@ -18,7 +18,7 @@ function dmView(e){
  const c=dmChar(e);
  if(c){ const st=dataReady?statsFor(c):{max:c.hp,ac:"?",init:0,pp:"?",sv:{}}; return {kind:"local",n:c.name,hp:c.hp,max:st.max,temp:c.temp||0,ac:st.ac,initMod:st.init,pp:st.pp,sv:st.sv,line:charLine(c),conds:c.conds||[],pc:true,c}; }
  if(e.rc){ const r=REMOTE[e.rc]||e.cache||{}; return {kind:"remote",n:r.name||"Player",hp:r.hp??0,max:r.max||1,temp:r.temp||0,ac:r.ac??"?",initMod:r.init||0,pp:r.pp??null,sv:r.sv||{},line:(r.line||"")+(r.pending?" \u00b7 "+r.pending+" update"+(r.pending>1?"s":"")+" on the way":"")+(REMOTE[e.rc]||!campDMReady?"":" \u00b7 not in your campaign now"),conds:r.conds||[],pc:true,live:!!REMOTE[e.rc]}; }
- const m=e.mref?MON(e.mref):null;
+ const m=e.stat||(e.mref?MON(e.mref):null);
  const sv={}; if(m){ const p=svParse(m.sv); AB.forEach((a,i)=>sv[a]=p[a]??mod(m.ab[i])); }
  return {kind:"npc",n:e.n,hp:e.hp,max:e.max,temp:e.temp||0,ac:e.ac,initMod:+e.initMod||0,pp:null,sv,line:e.note||"",conds:e.conds||[],pc:false,m};
 }
@@ -29,7 +29,7 @@ const dmUndo=[]; let dmTouched=null;
 function dmAct(msg,fn){
  dmTouched=[];
  const snap={dm:JSON.stringify({list:DB.dm.list,round:DB.dm.round,cur:DB.dm.cur}),hp:JSON.stringify(DB.chars.map(c=>[c.id,c.hp,c.temp,c.conds,c.death]))};
- fn(); snap.remote=dmTouched; dmTouched=null;
+ fn(); snap.remote=dmTouched; dmTouched=null; pilotRefresh();
  dmUndo.push(snap); if(dmUndo.length>30) dmUndo.shift();
  persist(); renderAll(); if(typeof encBroadcast==="function") encBroadcast();
  if(msg) toast(msg,dmUndoLast);
@@ -39,6 +39,7 @@ function dmUndoLast(){
  Object.assign(DB.dm,JSON.parse(p.dm));
  JSON.parse(p.hp).forEach(([id,hp,temp,conds,death])=>{ const c=DB.chars.find(x=>x.id===id); if(c&&(c.hp!==hp||c.temp!==temp||JSON.stringify(c.conds)!==JSON.stringify(conds))){ c.hp=hp; c.temp=temp; c.conds=conds; c.death=death; c.savedAt=Date.now(); } });
  (p.remote||[]).forEach(([rc,inv])=>campSend(rc,inv,"The DM undid their last change"));
+ if(PIL){ const e=dmEnt(PIL.eid); if(!e) dmSelect(null); else { e.cbt=S.cbt; pilotRefresh(); } }
  _D=null; persist(); renderAll(); if(typeof encBroadcast==="function") encBroadcast(); toast("Undone",false);
 }
 function touchChar(c){ c.savedAt=Date.now(); if(S&&S.id===c.id) _D=null; }
@@ -54,13 +55,15 @@ function dmChange(e,fn,note,req){
   campSend(e.rc,req,note); return; }
  const o={hp:e.hp,temp:e.temp||0,conds:[...(e.conds||[])]}; fn(o,v); Object.assign(e,o);
 }
-const dmDamage=(e,a,note)=>dmChange(e,o=>{ const t=Math.min(o.temp,a); o.temp-=t; o.hp=Math.max(0,o.hp-(a-t)); },note,{k:"dmg",amt:a});
+const dmDamage=(e,a,note)=>{ dmChange(e,o=>{ const t=Math.min(o.temp,a); o.temp-=t; o.hp=Math.max(0,o.hp-(a-t)); },note,{k:"dmg",amt:a}); if(e.conc&&a>0){ if(e.hp<=0){ delete e.conc; delete e.concDC; } else e.concDC=Math.max(e.concDC||0,10,Math.floor(a/2)); } };
 const dmHeal=(e,a,note)=>dmChange(e,(o,v)=>{ o.hp=Math.min(v.max,o.hp+a); },note,{k:"heal",amt:a});
 
 // ----- the tab -----
 function renderDM(){
  const v=$("v-dm"); const dm=DB.dm;
  if(!MONS) loadMons();
+ if(DMSEL){ const e=dmEnt(DMSEL); if(!e||!dmCanRun(e)) dmSelect(null); else if(dmView(e).pc&&!PIL) pilotStart(e); }
+ $("v-play").innerHTML=""; // the combat card can sit here too, and ids must stay unique
  const ord=dmOrder();
  let h='<div class="card"><div class="row"><h2 class="sp">Encounter</h2>'+(dm.round?'<span class="tag">Round '+dm.round+'</span>':'')+'</div>';
  if(!ord.length) h+='<p class="sm mut" style="margin:8px 0 0">Track your party, other players and monsters in one list: hit points, AC, conditions and turn order. Add your party, then add monsters from the list below.</p>';
@@ -69,15 +72,17 @@ function renderDM(){
   else { const wait=ord.filter(x=>x.e.rc&&x.e.init==null).map(x=>x.v.n.split(" ")[0]);
    h+='<div class="acts" style="margin:10px 0 6px"><button class="btn sm pri" id="dmNext">'+(dm.round?'Next turn':'Begin round 1')+'</button><button class="btn sm" id="dmLock">'+(dm.lock?'Unlock players':'Lock players')+'</button><button class="btn sm" id="dmInit">Reroll initiative</button><button class="btn sm red" id="dmEnd">End combat</button></div>';
    h+='<p class="sm mut" style="margin:0 0 8px">'+(dm.lock?'Players\' apps are locked to combat. ':'')+(wait.length?'Waiting on initiative from '+esc(wait.join(", "))+'.':'Everyone has initiative.')+'</p>'; }
+  h+='<p class="sm mut" style="margin:0 0 8px">Tap a creature to run it. Characters a connected player is running open their details instead.</p>';
   h+=ord.map(({e,v})=>{ const on=dm.cur===e.id, down=v.hp<=0, pct=Math.max(0,Math.min(100,v.max?v.hp/v.max*100:0));
-   return '<button class="dmrow'+(on?' on':'')+(down?' down':'')+' s-'+esc(e.side||"foe")+'" data-dme="'+e.id+'"><span class="ini">'+(e.init??'\u2013')+'</span><span class="sp"><b>'+esc(v.n)+(v.kind==="remote"?' <span class="tag">Player</span>':'')+(on?' <span class="tag">Turn</span>':'')+'</b><small>AC '+esc(String(v.ac))+(v.pp!=null?' \u00b7 PP '+v.pp:'')+(v.conds.length?' \u00b7 <span class="ctr">'+esc(v.conds.join(", "))+'</span>':'')+(v.line?' \u00b7 '+esc(v.line):'')+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp"><b>'+v.hp+(v.temp?'<em>+'+v.temp+'</em>':'')+'</b><small>of '+v.max+'</small></span></button>'; }).join("");
+   const sel=DMSEL===e.id, held=dmHeld(e,v); return '<button class="dmrow'+(sel?' sel':'')+(on?' on':'')+(down?' down':'')+' s-'+esc(e.side||"foe")+'" data-dme="'+e.id+'"'+(held?'':' aria-expanded="'+sel+'"')+'><span class="ini">'+(e.init??'\u2013')+'</span><span class="sp"><b>'+esc(v.n)+(v.kind==="remote"?' <span class="tag">'+(held?'Player':'Player away')+'</span>':'')+(on?' <span class="tag">Turn</span>':'')+'</b><small>AC '+esc(String(v.ac))+(v.pp!=null?' \u00b7 PP '+v.pp:'')+(v.conds.length?' \u00b7 <span class="ctr">'+esc(v.conds.join(", "))+'</span>':'')+((e.tags||[]).length?' \u00b7 '+esc(e.tags.join(", ")):'')+(e.conc?' \u00b7 concentrating':'')+(v.line?' \u00b7 '+esc(v.line):'')+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp"><b>'+v.hp+(v.temp?'<em>+'+v.temp+'</em>':'')+'</b><small>of '+v.max+'</small></span></button>'+(sel?dmPanel(e,v):''); }).join("");
  }
- h+='<div class="acts"><button class="btn sm" id="dmParty">Add party</button><button class="btn sm" id="dmNpc">Quick NPC</button><button class="btn sm" id="dmRand">Random character</button>'+(ord.some(x=>x.v.kind==="npc")?'<button class="btn sm red" id="dmClear">Clear NPCs</button>':'')+'</div></div>';
+ h+='<div class="acts"><button class="btn sm" id="dmParty">Add party</button><button class="btn sm" id="dmNpc">Quick NPC</button><button class="btn sm" id="dmRand">Random character</button><button class="btn sm" id="dmRandM">Random monsters</button>'+(ord.some(x=>x.v.kind==="npc")?'<button class="btn sm red" id="dmClear">Clear NPCs</button>':'')+'</div></div>';
  h+=monCard();
  h+=campCard();
  h+='<div class="card"><h2>DM notes</h2><textarea class="in" id="dmNotes" placeholder="Plot threads, loot, who owes whom" style="margin-top:8px">'+esc(dm.notes||"")+'</textarea></div>';
  v.innerHTML=h;
- document.querySelectorAll("[data-dme]").forEach(b=>b.onclick=()=>openDMEntry(b.dataset.dme));
+ document.querySelectorAll("[data-dme]").forEach(b=>b.onclick=()=>{ const id=b.dataset.dme, e=dmEnt(id); if(!e) return; if(!dmCanRun(e)) return openDMEntry(id); dmSelect(DMSEL===id?null:id); renderAll(); if(DMSEL) { const r=document.querySelector('[data-dme="'+id+'"]'); if(r) r.scrollIntoView({behavior:reduced?"auto":"smooth",block:"start"}); } });
+ bindDmPanel();
  if($("dmInit")) $("dmInit").onclick=openDMInit;
  if($("dmNext")) $("dmNext").onclick=dmNextTurn;
  if($("dmEnd")) $("dmEnd").onclick=()=>confirmSheet("End combat?","Clears initiative and the round"+(DB.dm.lock?", and unlocks players' apps":"")+". Hit points and conditions stay.","End combat",dmEndFight);
@@ -86,6 +91,7 @@ function renderDM(){
  $("dmParty").onclick=openDMParty;
  $("dmNpc").onclick=()=>openDMNpc(null);
  $("dmRand").onclick=()=>openRandom(true);
+ $("dmRandM").onclick=openRandomMons;
  if($("dmClear")) $("dmClear").onclick=()=>confirmSheet("Clear NPCs?","Removes every NPC and monster from the encounter. Party members and players stay.","Clear",()=>dmAct("NPCs cleared",()=>{ DB.dm.list=DB.dm.list.filter(e=>e.cid||e.rc); if(!DB.dm.list.some(e=>e.id===DB.dm.cur)) DB.dm.cur=null; }),true);
  $("dmNotes").onchange=e=>{ DB.dm.notes=e.target.value; persist(); };
  bindMonCard(); bindCampCard();
@@ -139,7 +145,7 @@ function addNpcs(o,ct){
  for(let i=0;i<ct;i++){
   let name=o.n; if(ct>1||taken.has(o.n)){ do{ k++; name=o.n+" "+k; }while(taken.has(name)); } taken.add(name);
   const mx=hpRoll(o.hpS);
-  DB.dm.list.push({id:uid(),n:name,hp:mx,max:mx,temp:0,ac:o.ac,initMod:o.im,side:o.side||"foe",init:DB.dm.round?rnd(20)+o.im:null,conds:[],note:o.note||"",mref:o.mref||null});
+  DB.dm.list.push({id:uid(),n:name,hp:mx,max:mx,temp:0,ac:o.ac,initMod:o.im,side:o.side||"foe",init:DB.dm.round||o.late?rnd(20)+o.im:null,conds:[],note:o.note||"",mref:o.mref||null,stat:o.stat||undefined});
  }
 }
 function openDMEntry(id,amt){
@@ -150,9 +156,7 @@ function openDMEntry(id,amt){
  if(v.line&&v.kind!=="remote") h+='<p class="sm">'+esc(v.line)+'</p>';
  h+='<div class="rsrc"><span class="sp"><b style="font-size:26px">'+v.hp+(v.temp?' <span class="sm">+'+v.temp+' temp</span>':'')+'</b><small>of '+v.max+' HP</small></span><input class="in" id="deAmt" type="number" inputmode="numeric" min="0" placeholder="Amount" value="'+(amt||"")+'" style="width:110px"></div>';
  h+='<div class="grid g3" style="margin:8px 0"><button class="btn red" id="deDmg">Damage</button><button class="btn" id="deHeal">Heal</button><button class="btn" id="deTemp">Temp HP</button></div>';
- if(v.m) h+='<h3 style="margin-top:10px">Actions</h3><div class="cond" style="margin-top:6px">'+monActs(v.m).map(([a,k,i])=>'<button class="chip" data-dact="'+k+':'+i+'">'+esc(a.n)+(a.hit!=null?' '+sg(a.hit):a.dc?' DC '+a.dc[1]:'')+'</button>').join("")+'<button class="chip" id="deStat">Stat block</button></div>';
- const targets=dmOrder().filter(x=>x.e.id!==id&&x.v.kind==="npc"&&x.v.m);
- if(v.pc&&targets.length) h+='<p class="sm mut" style="margin:10px 0 0">To have a monster attack '+esc(v.n.split(" ")[0])+', open the monster and pick an action.</p>';
+ if(dmCanRun(e,v)) h+='<div class="acts"><button class="btn pri" id="deRun" style="flex:1">Combat options</button>'+(v.m?'<button class="btn" id="deStat">Stat block</button>':'')+'</div>';
  h+='<div class="f2"><label class="fld"><span>Initiative</span><input class="in" id="deInit" type="number" inputmode="numeric" value="'+(e.init??"")+'" placeholder="Roll or type"></label><div class="fld"><span>&nbsp;</span><button class="btn" id="deRoll" style="width:100%">Roll d20 '+sg(v.initMod)+'</button></div></div>';
  h+='<h3 style="margin-top:6px">Conditions</h3><div class="cond" style="margin-top:6px">'+CONDITIONS.map(([c])=>'<button class="chip'+(v.conds.includes(c)?' on':'')+'" data-dec="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>';
  h+='<div class="acts">'+(v.kind==="local"?'<button class="btn" id="dePlay">Open sheet</button>':v.kind==="remote"?'<button class="btn" id="deSheet">View sheet</button>':v.kind==="npc"?'<button class="btn" id="deEdit">Edit</button><button class="btn" id="deCopy">Copy</button>':'')+'<button class="btn red" id="deDel">Remove</button><button class="btn pri" id="deDone" style="margin-left:auto">Done</button></div>';
@@ -167,18 +171,18 @@ function openDMEntry(id,amt){
  document.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>{ const c=b.dataset.dec, on=v.conds.includes(c);
   dmAct(v.n+(on?" is no longer ":" is now ")+c.toLowerCase(),()=>dmChange(e,o=>{ const i=o.conds.indexOf(c); if(i>=0) o.conds.splice(i,1); else o.conds.push(c); },v.n+(on?" is no longer ":" is now ")+c.toLowerCase(),{k:"cond",c,on:!on}));
   reopen(()=>openDMEntry(id,$("deAmt")&&$("deAmt").value)); });
- document.querySelectorAll("[data-dact]").forEach(b=>b.onclick=()=>{ const [k,i]=b.dataset.dact.split(":"); openMonAction(id,k,+i); });
- if($("deStat")) $("deStat").onclick=()=>openMonster(v.m.n,{back:()=>openDMEntry(id)});
+ if($("deRun")) $("deRun").onclick=()=>{ closeSheet(); dmSelect(id); go("dm"); };
+ if($("deStat")) $("deStat").onclick=()=>openMonster(v.m.n,{m:v.m,back:()=>openDMEntry(id)});
  $("deDel").onclick=()=>{ dmAct("Removed "+v.n,()=>{ DB.dm.list=DB.dm.list.filter(x=>x.id!==id); if(DB.dm.cur===id) DB.dm.cur=null; }); closeSheet(); };
  $("deDone").onclick=closeSheet;
  if($("dePlay")) $("dePlay").onclick=()=>{ useChar(v.c.id); persist(); closeSheet(); go("play"); renderHeader(); toast("Now playing "+v.c.name,false); };
  if($("deEdit")) $("deEdit").onclick=()=>openDMNpc(id);
  if($("deSheet")) $("deSheet").onclick=()=>openRemoteSheet(e.rc,()=>openDMEntry(id));
- if($("deCopy")) $("deCopy").onclick=()=>{ dmAct("Copied "+e.n,()=>addNpcs({n:e.n.replace(/\s\d+$/,""),hpS:e.mref&&MON(e.mref)?MON(e.mref).hd:String(e.max),ac:e.ac,im:+e.initMod||0,side:e.side,note:e.note,mref:e.mref},1)); closeSheet(); };
+ if($("deCopy")) $("deCopy").onclick=()=>{ dmAct("Copied "+e.n,()=>addNpcs({n:e.n.replace(/\s\d+$/,""),hpS:e.mref&&MON(e.mref)?MON(e.mref).hd:String(e.max),ac:e.ac,im:+e.initMod||0,side:e.side,note:e.note,mref:e.mref,stat:e.stat&&clone(e.stat)},1)); closeSheet(); };
 }
 function openDMInit(){
  openSheet('<h2>Roll initiative</h2><p class="sm">Rolls d20 plus each one\'s initiative bonus, sorts the list and starts round 1.</p><div class="grid g2" style="margin-top:10px"><button class="btn" id="diNpc">NPCs only</button><button class="btn pri" id="diAll">Everyone</button></div><p class="sm mut">Players rolling their own? Choose NPCs only, then tap each party member to type their number.</p>');
- const go1=all=>{ dmAct("Initiative rolled",()=>{ DB.dm.list.forEach(e=>{ const v=dmView(e); if(all||!v.pc) e.init=rnd(20)+v.initMod; }); DB.dm.round=1; const o=dmOrder(); DB.dm.cur=o.length?o[0].e.id:null; }); closeSheet(); };
+ const go1=all=>{ dmAct("Initiative rolled",()=>{ DB.dm.list.forEach(e=>{ const v=dmView(e); if(all||!v.pc) e.init=rnd(20)+v.initMod; }); dmClearTurns(); DB.dm.round=1; const o=dmOrder(); DB.dm.cur=o.length?o[0].e.id:null; if(o.length) dmSelect(o[0].e.id); }); closeSheet(); };
  $("diNpc").onclick=()=>go1(false); $("diAll").onclick=()=>go1(true);
 }
 function dmNextTurn(){
@@ -187,5 +191,9 @@ function dmNextTurn(){
  let i=list.findIndex(x=>x.e.id===DB.dm.cur), round=DB.dm.round||1;
  i++; if(i>=list.length){ i=0; round++; }
  const nx=list[i];
- dmAct(nx.v.n+"'s turn"+(round!==DB.dm.round?" \u00b7 round "+round:""),()=>{ DB.dm.cur=nx.e.id; DB.dm.round=round; });
+ let notes=[]; if(PIL) pilotStop(); DMSEL=null;
+ dmAct("",()=>{ DB.dm.cur=nx.e.id; const nr=round!==DB.dm.round; DB.dm.round=round; notes=dmTurnStart(nx.e); if(nr) notes.unshift("round "+round); });
+ // whoever the DM is running opens by itself; a connected player's turn doesn't
+ dmSelect(nx.e.id); renderAll(); toast(nx.v.n+"'s turn"+(notes.length?" \u00b7 "+notes.join(" \u00b7 "):""),dmUndoLast);
+ const r=document.querySelector('[data-dme="'+nx.e.id+'"]'); if(r&&tab==="dm") r.scrollIntoView({behavior:reduced?"auto":"smooth",block:"start"});
 }

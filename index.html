@@ -310,6 +310,17 @@ textarea.in{min-height:80px;font-size:15px}
 .sb-a{margin:6px 0 !important}
 .meit{border:1px dashed var(--line);border-radius:12px;padding:8px;margin:8px 0}
 .camp-code{font:800 20px/1 "Alegreya Sans";letter-spacing:.14em;padding:8px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+/* the DM's combat console */
+.dmpanel{margin:-2px 0 12px;padding:12px 10px;border:1px solid var(--ice);border-radius:0 0 14px 14px;background:var(--card)}
+.dmrow.sel{margin-bottom:0;border-color:var(--ice);border-radius:12px 12px 0 0}
+.dmpanel .card{margin:10px 0 0;padding:12px;box-shadow:none}
+.dmpanel h3.acth{margin:14px 0 6px;font-size:15px}
+.macts{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:7px}
+.mact{text-align:left;padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card2);min-height:52px}
+.mact b,.mact small{display:block}.mact small{font-size:13px;color:var(--mut);line-height:1.3}.mact small.warn{color:var(--ember)}
+.mact.off{opacity:.6}.mact.add{border-style:dashed}
+.dmpanel .chip{min-height:36px}
+.dmpanel .rscs.big .rsc b{font-size:13.5px}
 /* powers and action menus */
 nav .in.n9 button{font-size:10px}
 .acth{margin:14px 2px 7px}
@@ -372,6 +383,7 @@ nav .in.n9 button{font-size:10px}
 <script src="random.js"></script>
 <script src="dm.js"></script>
 <script src="monsters.js"></script>
+<script src="dmfight.js"></script>
 <script src="lib/peerjs.min.js"></script>
 <script src="campaign-p2p.js"></script>
 <script src="table.js"></script>

@@ -5,7 +5,6 @@ async function loadMons(){ if(MONS||monLoading) return; monLoading=true; try{ co
 const myMons=()=>(DB.lib.monsters=DB.lib.monsters||[]);
 function MON(n){ return myMons().find(m=>m.n===n)||(MONS||[]).find(m=>m.n===n)||null; }
 const crNum=c=>{ const s=String(c||"0"); return s.includes("/")?(+s.split("/")[0])/(+s.split("/")[1]):+s||0; };
-const monActs=m=>[...(m.act||[]).map((a,i)=>[a,"act",i]),...(m.bon||[]).map((a,i)=>[a,"bon",i]),...(m.leg||[]).map((a,i)=>[a,"leg",i])].filter(([a])=>a.hit!=null||a.dc||(a.dmg&&a.dmg.length));
 const monLine=m=>"CR "+m.cr+" \u00b7 "+cap(m.size||"")+" "+(m.type||"")+" \u00b7 AC "+m.ac+" \u00b7 "+m.hp+" HP";
 
 function monCard(){
@@ -48,15 +47,16 @@ function autoDesc(a){
  return d?d+" damage.":"";
 }
 function openMonster(n,opt={}){
- const m=MON(n); if(!m) return toast("That monster isn't in the list",false);
- const mine=myMons().some(x=>x.n===n);
- let h='<div class="row"><h2 class="sp">'+esc(m.n)+'</h2><span class="tag">'+(mine?'Yours':'SRD 5.1')+'</span></div>'+statBlock(m);
- h+='<div class="gain"><h3>Add to the encounter</h3><div class="f2"><label class="fld"><span>How many</span><input class="in" id="moCt" type="number" inputmode="numeric" min="1" max="20" value="1"></label><label class="fld"><span>Hit points</span><select class="in" id="moHp"><option value="avg">Average ('+m.hp+')</option>'+(m.hd?'<option value="roll">Roll '+esc(m.hd)+'</option>':'')+'</select></label></div><button class="btn pri" id="moAdd" style="width:100%">Add '+esc(m.n)+'</button></div>';
- h+='<div class="acts">'+(opt.back?'<button class="btn" id="moBack">Back</button>':'')+'<button class="btn" id="moEdit">'+(mine?'Edit':'Copy and edit')+'</button>'+(mine?'<button class="btn red" id="moDel">Delete</button>':'')+'</div>';
+ const m=opt.m||MON(n); if(!m) return toast("That monster isn't in the list",false);
+ const mine=myMons().some(x=>x.n===n), rolled=!!(opt.m&&opt.m.base);
+ let h='<div class="row"><h2 class="sp">'+esc(m.n)+'</h2><span class="tag">'+(mine?'Yours':rolled?'Rolled for this fight':'SRD 5.1')+'</span></div>'+statBlock(m);
+ if(!rolled) h+='<div class="gain"><h3>Add to the encounter</h3><div class="f2"><label class="fld"><span>How many</span><input class="in" id="moCt" type="number" inputmode="numeric" min="1" max="20" value="1"></label><label class="fld"><span>Hit points</span><select class="in" id="moHp"><option value="avg">Average ('+m.hp+')</option>'+(m.hd?'<option value="roll">Roll '+esc(m.hd)+'</option>':'')+'</select></label></div><button class="btn pri" id="moAdd" style="width:100%">Add '+esc(m.n)+'</button></div>';
+ h+='<div class="acts">'+(opt.back?'<button class="btn" id="moBack">Back</button>':'')+(rolled?'<button class="btn" id="moKeep">Save to my monsters</button>':'<button class="btn" id="moEdit">'+(mine?'Edit':'Copy and edit')+'</button>')+(mine?'<button class="btn red" id="moDel">Delete</button>':'')+'</div>';
  openSheet(h);
- $("moAdd").onclick=()=>{ const ct=Math.max(1,Math.min(20,parseInt($("moCt").value,10)||1)); const roll=$("moHp").value==="roll";
+ if($("moKeep")) $("moKeep").onclick=()=>{ const c=clone(m); delete c.base; delete c.custom; if(myMons().some(x=>x.n===c.n)) return toast("Already in your monsters",false); myMons().push(c); persist(); toast("Saved "+c.n+" to your monsters",false); };
+ if($("moAdd")) $("moAdd").onclick=()=>{ const ct=Math.max(1,Math.min(20,parseInt($("moCt").value,10)||1)); const roll=$("moHp").value==="roll";
   dmAct("Added "+(ct>1?ct+" ":"")+m.n,()=>addNpcs({n:m.n,hpS:roll?m.hd:String(m.hp),ac:m.ac,im:mod(m.ab[1]),side:"foe",note:"CR "+m.cr,mref:m.n},ct)); closeSheet(); if(tab!=="dm") go("dm"); };
- $("moEdit").onclick=()=>openMonEdit(n,!mine);
+ if($("moEdit")) $("moEdit").onclick=()=>openMonEdit(n,!mine);
  if($("moBack")) $("moBack").onclick=opt.back;
  if($("moDel")) $("moDel").onclick=()=>confirmSheet("Delete "+m.n+"?","Removes it from your monsters. Ones already in the encounter keep their HP and AC but lose the stat block.","Delete",()=>{ DB.lib.monsters=myMons().filter(x=>x.n!==n); persist(); renderAll(); toast("Deleted "+n,false); },true);
 }
@@ -122,56 +122,6 @@ function drawMonEdit(){
   MD=null; persist(); renderAll(); openMonster(m.n); toast("Saved "+m.n,false); };
 }
 
-// ----- rolling an action against targets -----
-let MA=null;
-function openMonAction(eid,k,i){
- const e=DB.dm.list.find(x=>x.id===eid); const v=e&&dmView(e); if(!v||!v.m) return;
- const a=(v.m[k]||[])[i]; if(!a) return;
- if(!MA||MA.eid!==eid||MA.k!==k||MA.i!==i) MA={eid,k,i,adv:0,targets:[],res:null};
- const multi=!!a.dc&&a.hit==null;
- const others=dmOrder().filter(x=>x.e.id!==eid);
- let h='<div class="row"><h2 class="sp">'+esc(v.n)+': '+esc(a.n)+'</h2></div><p class="sm">'+esc(a.x||autoDesc(a))+'</p>';
- if(a.rech) h+='<div class="row sm"><span class="sp">Recharge '+esc(a.rech)+'</span><button class="btn sm" id="maRech">Roll d6 to recharge</button></div>';
- h+='<h3 style="margin-top:8px">'+(multi?'Targets (pick any number)':'Target')+'</h3><div class="cond" style="margin-top:6px">'+others.map(x=>'<button class="chip'+(MA.targets.includes(x.e.id)?' on':'')+'" data-mat="'+x.e.id+'">'+esc(x.v.n)+' \u00b7 '+(a.hit!=null?'AC '+x.v.ac:x.v.hp+' HP')+'</button>').join("")+'</div>';
- if(a.hit!=null) h+='<div class="seg" id="maAdv" style="margin-top:10px">'+[[0,"Normal"],[1,"Advantage"],[-1,"Disadvantage"]].map(([k2,l])=>'<button data-v="'+k2+'" class="'+(MA.adv===k2?'on':'')+'">'+l+'</button>').join("")+'</div>';
- h+='<div class="acts"><button class="btn pri" id="maGo" style="flex:1">'+(a.hit!=null?'Roll attack':a.dc?'Roll damage and saves':'Roll damage')+'</button></div>';
- if(MA.res) h+=MA.res.html;
- h+='<div class="acts"><button class="btn" id="maBack">Back</button></div>';
- openSheet(h);
- document.querySelectorAll("[data-mat]").forEach(b=>b.onclick=()=>{ const t=b.dataset.mat; if(multi){ const j=MA.targets.indexOf(t); if(j>=0) MA.targets.splice(j,1); else MA.targets.push(t); } else MA.targets=MA.targets[0]===t?[]:[t]; MA.res=null; reopen(()=>openMonAction(eid,k,i)); });
- document.querySelectorAll("#maAdv button").forEach(b=>b.onclick=()=>{ MA.adv=+b.dataset.v; reopen(()=>openMonAction(eid,k,i)); });
- if($("maRech")) $("maRech").onclick=()=>{ const r=rnd(6), lo=parseInt(a.rech,10)||6; toast(a.n+": rolled "+r+(r>=lo?", recharged":", not yet"),false); };
- $("maBack").onclick=()=>{ MA=null; openDMEntry(eid); };
- $("maGo").onclick=()=>{ MA.res=resolveAction(v,a); reopen(()=>openMonAction(eid,k,i)); bindApply(eid,k,i); };
- bindApply(eid,k,i);
-}
+// ----- damage for the DM's combat console (dmfight.js) -----
 function dmgRollAll(a,crit){ const parts=(a.dmg||[]).map(([d,t])=>{ const r=rollX(d,crit); return {t:r.t,type:t,txt:r.txt}; }); return {total:parts.reduce((s,p)=>s+p.t,0),parts}; }
 const dmgTxt=d=>d.parts.map(p=>p.t+" "+p.type+' <span class="mut">'+esc(p.txt)+'</span>').join(" + ");
-function resolveAction(v,a){
- const tgt=MA.targets.map(id=>DB.dm.list.find(e=>e.id===id)).filter(Boolean);
- const apply=[]; let html='<div class="gain">';
- if(a.hit!=null){
-  const r1=rnd(20), r2=rnd(20), d20=MA.adv>0?Math.max(r1,r2):MA.adv<0?Math.min(r1,r2):r1, tot=d20+a.hit;
-  const t=tgt[0], tv=t&&dmView(t); const crit=d20===20, fumble=d20===1;
-  const hit=crit||(!fumble&&(tv?tot>=(+tv.ac||0):true));
-  html+='<p><b style="font-size:22px">'+tot+'</b> to hit <span class="mut sm">d20 '+(MA.adv?'('+r1+', '+r2+') ':'')+d20+' '+sg(a.hit)+'</span>'+(tv?' vs AC '+tv.ac+' \u2192 <b class="'+(hit?'':'bad')+'">'+(crit?'Critical hit!':hit?'Hit':'Miss')+'</b>':crit?' \u00b7 <b>Natural 20</b>':fumble?' \u00b7 <b class="bad">Natural 1</b>':'')+'</p>';
-  if(hit&&(a.dmg||[]).length){ const d=dmgRollAll(a,crit); html+='<p>Damage <b style="font-size:20px">'+d.total+'</b>: '+dmgTxt(d)+'</p>'; if(t) apply.push({id:t.id,amt:d.total,msg:v.n+(crit?" crits ":" hits ")+tv.n+" with "+a.n+" for "+d.total+" ("+d.parts.map(p=>p.type).filter(Boolean).join(", ")+")"}); }
- } else {
-  const d=(a.dmg||[]).length?dmgRollAll(a,false):null;
-  if(d) html+='<p>Damage <b style="font-size:20px">'+d.total+'</b>: '+dmgTxt(d)+'</p>';
-  if(a.dc){ html+='<p class="sm">DC '+a.dc[1]+' '+AB_NAME[a.dc[0]]+' save'+(a.half?', half damage on a success':'')+'.</p>';
-   tgt.forEach(t=>{ const tv=dmView(t); const b=tv.sv[a.dc[0]]??0; const r=rnd(20), tot=r+b, ok=tot>=a.dc[1]; const amt=d?(ok?(a.half?Math.floor(d.total/2):0):d.total):0;
-    html+='<p class="row" style="gap:6px"><span class="sp"><b>'+esc(tv.n)+'</b> rolls '+tot+' <span class="mut sm">('+r+' '+sg(b)+')</span> \u2192 <b class="'+(ok?'':'bad')+'">'+(ok?'saved':'failed')+'</b></span>'+(d?'<span>'+amt+' dmg</span>':'')+'</p>';
-    apply.push({id:t.id,amt,msg:v.n+" uses "+a.n+": "+tv.n+(ok?" saves":" fails the save")+(d?" and takes "+amt:"")}); });
-  } else tgt.forEach(t=>{ if(d) apply.push({id:t.id,amt:d.total,msg:v.n+" uses "+a.n+" on "+dmView(t).n+" for "+d.total}); });
- }
- const dmgApply=apply.filter(x=>x.amt>0);
- if(dmgApply.length) html+='<button class="btn red" id="maApply" style="width:100%;margin-top:6px">Apply damage to '+esc(dmgApply.map(x=>dmView(DB.dm.list.find(e=>e.id===x.id)).n+" ("+x.amt+")").join(", "))+'</button>';
- else if(tgt.length&&a.hit!=null) html+='<p class="sm mut">No damage to apply.</p>';
- else if(!tgt.length) html+='<p class="sm mut">Pick a target to apply the result.</p>';
- return {html:html+'</div>',apply:dmgApply};
-}
-function bindApply(eid,k,i){
- const b=$("maApply"); if(!b||!MA||!MA.res) return;
- b.onclick=()=>{ const ap=MA.res.apply; dmAct(ap.map(x=>x.msg).join(" \u00b7 "),()=>ap.forEach(x=>{ const t=DB.dm.list.find(e=>e.id===x.id); if(t) dmDamage(t,x.amt,x.msg); })); MA.res=null; MA.targets=[]; openMonAction(eid,k,i); };
-}

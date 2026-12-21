@@ -17,7 +17,8 @@ const campOK=()=>typeof Peer!=="undefined";
 const campCode=()=>{ const a="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s=""; for(let i=0;i<6;i++) s+=a[Math.floor(Math.random()*a.length)]; return s; };
 const cleanCode=c=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,8);
 const peerIdFor=code=>PEER_PREFIX+code.toLowerCase();
-function redrawDM(){ if(tab==="dm") renderDM(); }
+// a background refresh leaves the page alone while someone is typing in it
+function redrawDM(){ if(tab!=="dm") return; const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&$("v-dm").contains(a)) return; renderDM(); }
 function saveLocal(){ try{ localStorage.setItem(LS,JSON.stringify(DB)); }catch(e){} }
 
 // ----- applying a request (the player's app, and the DM's app to show ones still on the way) -----
@@ -72,7 +73,7 @@ function hostData(conn,m){
   DB.dm.copies=DB.dm.copies||{}; const isNew=!DB.dm.copies[cid];
   const copy=Object.assign({},p,{cid,name:String(p.name||"Player").slice(0,60),line:String(p.line||"").slice(0,120),seen:Date.now(),at:Date.now(),peer:conn.peer});
   if(m.join){ DB.dm.out=DB.dm.out||{}; const out=DB.dm.out[cid]; const seq=out?out.seq:0; copy.done=seq; conn.send({t:"seq",cid,seq,name:DB.dm.campName||DB.dm.camp}); }
-  DB.dm.copies[cid]=copy; campRebuild(); campLast=Date.now();
+  DB.dm.copies[cid]=copy; campRebuild(); campLast=Date.now(); dmRelease(cid);
   if(isNew&&campDMReady) toast(copy.name+" joined "+(DB.dm.campName||""),false);
   hostSendPending(cid); saveLocal(); redrawDM();
  } else if(m.t==="leave"&&m.cid&&DB.dm.copies){ const n=(DB.dm.copies[m.cid]||{}).name; delete DB.dm.copies[m.cid]; campRebuild(); saveLocal(); redrawDM(); if(n) toast(n+" left the campaign",false); }
@@ -152,7 +153,7 @@ function playerData(code,m){
  if(m.t==="reqs"&&Array.isArray(m.reqs)){
   const reqs=m.reqs.filter(r=>r&&(+r.seq||0)>(c.camp.done||0)).sort((a,b)=>a.seq-b.seq); if(!reqs.length) return;
   const max=statsFor(c).max; const o={hp:c.hp,temp:c.temp||0,conds:[...(c.conds||[])],death:c.death||{s:0,f:0}};
-  reqs.forEach(r=>applyReq(o,r,max));
+  reqs.forEach(r=>{ applyReq(o,r,max); if(r.k==="own") applyOwn(c,r.own); });
   Object.assign(c,o); c.camp.done=reqs[reqs.length-1].seq; c.savedAt=Date.now(); if(S&&S.id===c.id) _D=null;
   persist(); renderAll(); playerSend(c,false,true);
   const notes=reqs.map(r=>String(r.m||"").slice(0,160)).filter(Boolean);

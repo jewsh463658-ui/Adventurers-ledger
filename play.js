@@ -282,8 +282,8 @@ function combatCard(){
  const aTxt=aUsed?'Used':!act1?'On your turn':c.atkLeft>0?c.atkLeft+' attack'+(c.atkLeft>1?'s':'')+' left':c.acts>1?(c.acts-c.used.a)+' of '+c.acts+' left':'Ready';
  const pill=(k,lbl,txt,used)=>'<button class="rsc'+(used?' used':'')+'" data-rsc="'+k+'" aria-haspopup="dialog"><b>'+lbl+'</b><small>'+txt+'</small></button>';
  const TB=typeof tableOn==="function"&&tableOn();
- let h='<div class="card cbt" id="combat"><div class="row"><h2 class="sp">Combat \u00b7 round '+c.round+'</h2>'+(TB?'<span class="tag">Your DM runs the turns</span>':'<div class="counter"><button class="cbtn" id="rdM" aria-label="Previous round">\u2212</button><button class="cbtn" id="rdP" aria-label="Next round">+</button></div>')+'</div>';
- h+='<p class="mut sm" style="margin:2px 0 10px">'+(c.init!=null?'Initiative '+c.init+' \u00b7 ':'')+(act1?'Your turn':TB?'Waiting for your turn':c.turn==="done"?'Turn ended. Start your next turn when it comes around.':'Waiting for your turn')+(c.rage?' \u00b7 <b class="warn">raging</b>':'')+'</p>';
+ let h='<div class="card cbt" id="combat"><div class="row"><h2 class="sp">Combat \u00b7 round '+c.round+'</h2>'+(PIL?'':TB?'<span class="tag">Your DM runs the turns</span>':'<div class="counter"><button class="cbtn" id="rdM" aria-label="Previous round">\u2212</button><button class="cbtn" id="rdP" aria-label="Next round">+</button></div>')+'</div>';
+ h+='<p class="mut sm" style="margin:2px 0 10px">'+(c.init!=null?'Initiative '+c.init+' \u00b7 ':'')+(PIL?'You\'re running '+esc(S.name):act1?'Your turn':TB?'Waiting for your turn':c.turn==="done"?'Turn ended. Start your next turn when it comes around.':'Waiting for your turn')+(c.rage?' \u00b7 <b class="warn">raging</b>':'')+'</p>';
  if(!TB) h+='<div class="grid g2" style="margin-bottom:10px">'+(act1?'<button class="btn pri" id="cEnd" style="grid-column:1/-1">End turn</button>':'<button class="btn pri" id="cStart">'+(c.turn==="done"?'Start next turn':'Start my turn')+'</button><button class="btn" id="cRoll">Roll initiative again</button>')+'</div>';
  h+='<div class="rscs big">'+pill("a",c.acts>1?"Actions \u00d7"+c.acts:"Action",aTxt,aUsed)+pill("b","Bonus",c.used.b?'Used':act1?'Ready':'On your turn',c.used.b)+pill("r","Reaction",c.used.r?'Used':'Ready',c.used.r)+pill("o","Free",'Extras',false)+'</div><p class="sm mut" style="margin:0 0 10px">Tap one to see everything you can do with it.</p>';
  if(c.atkLeft>0&&act1) h+='<button class="btn pri" data-again="a" style="width:100%;margin-bottom:10px">'+c.atkLeft+' more attack'+(c.atkLeft>1?'s':'')+' from your Attack action</button>';
@@ -292,7 +292,7 @@ function combatCard(){
  if(c.spells.length) h+='<p class="sm mut" style="margin:0 0 8px">Spells this turn: '+c.spells.map(s=>esc(s.n)+' ('+(s.lv?ord(s.lv):'cantrip')+', '+esc(s.e==="b"?"bonus action":s.e==="r"?"reaction":"action")+')').join(", ")+'</p>';
  const left=cbtLeft();
  h+='<div class="slot"><span class="lv" style="width:auto">Move</span><span class="sp sm"><b>'+left+' ft left</b> of '+(d.speed*(1+c.dash))+(c.dash?' (dashed)':'')+'</span><div class="counter"><button class="cbtn" id="mvM" aria-label="Move 5 ft">\u22125</button><button class="cbtn" id="mvP" aria-label="Give back 5 ft">+5</button></div></div>';
- h+='<div class="acts">'+(TB?(act1?'<button class="btn pri" id="cDone" style="flex:1">I\'m done with my turn</button>':''):'<button class="btn sm red" id="cOff">End combat</button>')+(findRes("rage")?'<button class="btn sm" id="cRage">'+(c.rage?'Stop raging':'Raging: off')+'</button>':'')+'</div></div>';
+ h+='<div class="acts">'+(TB?(PIL?(DB.dm.cur===PIL.eid&&DB.dm.fight?'<button class="btn pri" id="cDone" style="flex:1">End turn</button>':''):act1?'<button class="btn pri" id="cDone" style="flex:1">I\'m done with my turn</button>':''):'<button class="btn sm red" id="cOff">End combat</button>')+(findRes("rage")?'<button class="btn sm" id="cRage">'+(c.rage?'Stop raging':'Raging: off')+'</button>':'')+'</div></div>';
  return h;
 }
 function bindCombat(){
@@ -309,7 +309,7 @@ function bindCombat(){
  $("mvP").onclick=()=>act("",()=>c.move=Math.max(0,c.move-5),true);
  document.querySelectorAll("[data-rsc]").forEach(b=>b.onclick=()=>openActs(b.dataset.rsc));
  document.querySelectorAll("[data-again]").forEach(b=>b.onclick=()=>{ ACF[b.dataset.again]="Attacks"; openActs(b.dataset.again); });
- if($("cDone")) $("cDone").onclick=()=>{ if(tableSend({t:"endturn"})) toast("Told your DM you're done",false); };
+ if($("cDone")) $("cDone").onclick=()=>{ if(PIL) return dmNextTurn(); if(tableSend({t:"endturn"})) toast("Told your DM you're done",false); };
 }
 
 // ================= Rests =================

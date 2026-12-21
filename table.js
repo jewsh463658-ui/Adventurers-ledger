@@ -24,7 +24,7 @@ function encBroadcast(force){
  if(!force&&s===encLastSent) return; encLastSent=s;
  hostConns.forEach(h=>{ if(h.conn.open) try{ h.conn.send({t:"enc",enc}); }catch(e){} });
 }
-const dmByCid=cid=>DB.dm.list.find(e=>e.rc===cid);
+const dmByCid=cid=>DB.dm.list.find(e=>e.rc===cid||e.cid===cid);
 const dmById=id=>DB.dm.list.find(e=>e.id===id);
 function tableHost(conn,m){
  const who=dmByCid(String(m.cid||"")); const name=who?dmView(who).n:((DB.dm.copies||{})[m.cid]||{}).name||"A player";
@@ -45,10 +45,10 @@ function tableHost(conn,m){
   if(results.length) toast(name+"'s "+String(m.label||"spell").slice(0,40)+": "+results.map(x=>x.n+(x.ok?" saves":" fails")).join(", "),false);
   return true;
  }
- // grapple or shove: the target rolls the better of Athletics or Acrobatics (without skill proficiency)
+ // grapple or shove: the target rolls the better of Athletics or Acrobatics
  if(m.t==="contest"){
   const t=dmById(m.target); if(!t) return true; const v=dmView(t), what=String(m.label||"Contest").slice(0,20);
-  const b=v.m?Math.max(mod(v.m.ab[0]),mod(v.m.ab[1])):Math.max(+(v.sv||{}).STR||0,+(v.sv||{}).DEX||0), r=rnd(20)+b, win=(Math.round(+m.total)||0)>r;
+  const b=defendMod(t), r=rnd(20)+b, win=(Math.round(+m.total)||0)>r;
   try{ conn.send({t:"contres",aid:m.aid,n:v.n,roll:r,win}); }catch(e){}
   toast(name+": "+what+" "+v.n+", "+Math.round(+m.total)+" vs "+r+(win?" (succeeds)":" (fails)"),false); return true;
  }
@@ -81,20 +81,20 @@ function openDMFight(){
  const draw=()=>{ openSheet('<h2>Start combat</h2><p class="sm">Rolls initiative for '+npcs+' monster'+(npcs===1?'':'s')+' and NPC'+(npcs===1?'':'s')+(DB.dm.list.some(e=>e.cid)?' and your own characters':'')+', and asks '+(players?players+' player'+(players===1?'':'s'):'your players')+' to roll theirs. You can also type a player\'s number on their row.</p><p class="sm">Everyone in the campaign sees the encounter, and players can pick targets and attack. You move the turns and rounds.</p><label class="row" style="gap:8px;margin:10px 0"><input type="checkbox" id="dfLock"'+(lock?' checked':'')+'><span><b>Lock players\' apps to combat</b><br><span class="sm mut">Building, gear, rests and switching characters are off until you end combat or unlock.</span></span></label><div class="grid g2"><button class="btn" id="dfNo">Cancel</button><button class="btn pri" id="dfGo">Start combat</button></div>');
   $("dfLock").onchange=e=>{ lock=e.target.checked; };
   $("dfNo").onclick=closeSheet;
-  $("dfGo").onclick=()=>{ dmAct("Combat started"+(lock?": players are locked in":""),()=>{ DB.dm.fight=true; DB.dm.lock=lock; DB.dm.round=0; DB.dm.cur=null; DB.dm.list.forEach(e=>{ const v=dmView(e); e.init=e.rc?null:rnd(20)+v.initMod; }); }); closeSheet(); encBroadcast(true); };
+  $("dfGo").onclick=()=>{ dmAct("Combat started"+(lock?": players are locked in":""),()=>{ DB.dm.fight=true; DB.dm.lock=lock; DB.dm.round=0; DB.dm.cur=null; dmClearTurns(); DB.dm.list.forEach(e=>{ const v=dmView(e); e.init=e.rc?null:rnd(20)+v.initMod; }); }); closeSheet(); encBroadcast(true); };
  };
  draw();
 }
-function dmEndFight(){ dmAct("Combat over"+(DB.dm.lock?": players are unlocked":""),()=>{ DB.dm.fight=false; DB.dm.lock=false; DB.dm.round=0; DB.dm.cur=null; DB.dm.list.forEach(e=>e.init=null); }); encBroadcast(true); }
+function dmEndFight(){ dmAct("Combat over"+(DB.dm.lock?": players are unlocked":""),()=>{ DB.dm.fight=false; DB.dm.lock=false; DB.dm.round=0; DB.dm.cur=null; dmClearTurns(); DB.dm.list.forEach(e=>e.init=null); }); encBroadcast(true); }
 function dmToggleLock(){ const on=!DB.dm.lock; dmAct(on?"Players are locked to combat":"Players are unlocked",()=>{ DB.dm.lock=on; }); encBroadcast(true); }
 
 // ----- player side -----
 let ENC={}, TBL={n:0,wait:{},askedInit:null};
 const tblCode=()=>S&&S.camp&&S.camp.code;
-function tblEnc(){ const c=tblCode(); return c?ENC[c]||null:null; }
-function tblMine(){ const e=tblEnc(); return e&&S?e.list.find(x=>x.cid===S.id)||null:null; }
+function tblEnc(){ if(PIL) return Object.assign(encSnapshot(),{on:true}); const c=tblCode(); return c?ENC[c]||null:null; }
+function tblMine(){ const e=tblEnc(); if(PIL) return e.list.find(x=>x.id===PIL.eid)||null; return e&&S?e.list.find(x=>x.cid===S.id)||null:null; }
 function tableOn(){ const e=tblEnc(); return !!(e&&e.on&&tblMine()); }
-function tableLocked(){ const e=tblEnc(); if(!(e&&e.on&&e.lock&&tblMine())) return false; const k=pconn[tblCode()]; return !!(k&&Date.now()-(k.heard||0)<60000); }
+function tableLocked(){ if(PIL) return false; const e=tblEnc(); if(!(e&&e.on&&e.lock&&tblMine())) return false; const k=pconn[tblCode()]; return !!(k&&Date.now()-(k.heard||0)<60000); }
 const LOCK_TABS=["play","spells","powers","feat","skills"];
 function tableAllowTab(t){ return !tableLocked()||LOCK_TABS.includes(t); }
 function tableNav(){
@@ -106,7 +106,7 @@ function tableNav(){
  $("nav").classList.toggle("n9",n>8);
  if((L&&!LOCK_TABS.includes(tab))||(tab==="powers"&&dataReady&&!pw)) go("play");
 }
-function tableSend(m){ const code=tblCode(); const k=code&&pconn[code]; if(!k||!k.conn||!k.conn.open){ toast("Not connected to your DM right now",false); return false; } try{ k.conn.send(Object.assign({cid:S.id},m)); return true; }catch(e){ return false; } }
+function tableSend(m){ if(PIL) return pilotSend(m); const code=tblCode(); const k=code&&pconn[code]; if(!k||!k.conn||!k.conn.open){ toast("Not connected to your DM right now",false); return false; } try{ k.conn.send(Object.assign({cid:S.id},m)); return true; }catch(e){ return false; } }
 // send something that the DM's app answers; fn gets the answer
 function tableAsk(t,m,fn){ const aid=++TBL.n+"-"+Date.now(); TBL.wait[aid]=fn; if(!tableSend(Object.assign({t,aid},m))){ delete TBL.wait[aid]; return false; } setTimeout(()=>{ if(TBL.wait[aid]){ delete TBL.wait[aid]; toast("The DM's app didn't answer. Try again in a moment.",false); } },10000); return true; }
 function tablePlayer(code,m){

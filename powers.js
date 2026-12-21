@@ -206,18 +206,18 @@ function pwSpendEcon(e){ if(!cbtOn()) return; const c=S.cbt; if(e==="a"){ c.used
 // ================= Choosing a target =================
 // o: {title,sub,many,max,side,self,back}. Outside a shared encounter there's nobody to pick, so fn gets [].
 function pickTarget(o,fn){
- if(!pwTB()) return fn([]);
- const enc=tblEnc(), mine=tblMine(), ally=o.side==="ally"; let sel=(o.sel||(S.tgt&&!ally?[S.tgt]:[])).filter(id=>enc.list.some(x=>x.id===id));
+ if(!o.enc&&!pwTB()) return fn([]);
+ const enc=o.enc||tblEnc(), mine=o.mine||tblMine(), ally=o.side==="ally"; let sel=(o.sel||(S.tgt&&!ally?[S.tgt]:[])).filter(id=>enc.list.some(x=>x.id===id));
  if(!o.many) sel=sel.slice(0,1);
- const good=x=>ally?(x.side==="party"||x.side==="ally"):!(x.side==="party"||x.side==="ally");
- const row=x=>{ const me=x.id===mine.id, on=sel.includes(x.id), down=x.pc?x.hp<=0:x.band==="Down"; return '<button class="dmrow s-'+esc(x.side||"foe")+(on?' tgt':'')+(down?' down':'')+'" data-pt="'+esc(x.id)+'" aria-pressed="'+on+'"><span class="ini">'+(x.init??'\u2013')+'</span><span class="sp"><b>'+esc(x.n)+(me?' <span class="tag">You</span>':'')+'</b><small>'+esc((x.conds||[]).join(", "))+'</small><i class="hpb"><i style="width:'+(x.pc?Math.max(0,Math.min(100,x.max?x.hp/x.max*100:0)):x.pct)+'%"></i></i></span><span class="hp"><small>'+(x.pc?x.hp+' of '+x.max:esc(x.band||""))+'</small></span></button>'; };
+ const team=s=>s==="party"||s==="ally", us=team(mine.side||"party"), good=x=>(team(x.side)===us)===ally;
+ const row=x=>{ const me=x.id===mine.id, on=sel.includes(x.id), down=x.pc?x.hp<=0:x.band==="Down"; return '<button class="dmrow s-'+esc(x.side||"foe")+(on?' tgt':'')+(down?' down':'')+'" data-pt="'+esc(x.id)+'" aria-pressed="'+on+'"><span class="ini">'+(x.init??'\u2013')+'</span><span class="sp"><b>'+esc(x.n)+(me?' <span class="tag">You</span>':'')+'</b><small>'+esc((x.conds||[]).join(", "))+'</small><i class="hpb"><i style="width:'+(x.pc?Math.max(0,Math.min(100,x.max?x.hp/x.max*100:0)):x.pct)+'%"></i></i></span><span class="hp"><small>'+(o.info||PIL?esc((o.info||dmInfo)(x.id)):x.pc?x.hp+' of '+x.max:esc(x.band||""))+'</small></span></button>'; };
  const draw=()=>{
   const list=enc.list.filter(x=>x.id!==mine.id||ally||o.self), a=list.filter(good), b=list.filter(x=>!good(x));
   let h='<h2>'+esc(o.title||"Choose a target")+'</h2><p class="sm mut" style="margin:4px 0 10px">'+esc(o.sub||(o.many?"Tap everyone it affects"+(o.max?" (up to "+o.max+")":"")+", then continue.":"Tap a creature to continue."))+'</p>';
   h+=(a.map(row).join("")||'<p class="sm mut">'+(ally?'No allies':'No enemies')+' in this encounter.</p>')+(b.length?'<details'+(a.length?'':' open')+'><summary>'+(ally?'Enemies':'Allies and others')+' ('+b.length+')</summary>'+b.map(row).join("")+'</details>':'');
   h+='<div class="acts">'+(o.back?'<button class="btn" id="ptBack">Back</button>':'')+'<button class="btn" id="ptNone">No target</button>'+(o.many?'<button class="btn pri" id="ptGo" style="margin-left:auto"'+(sel.length?'':' disabled')+'>Continue'+(sel.length?' with '+sel.length:'')+'</button>':'')+'</div>';
   openSheet(h);
-  const done=ids=>{ if(ids.length&&!ally){ S.tgt=ids[0]; persist(); } fn(ids); };
+  const done=ids=>{ if(ids.length&&!ally&&!o.enc){ S.tgt=ids[0]; persist(); } fn(ids); };
   document.querySelectorAll("[data-pt]").forEach(q=>q.onclick=()=>{ const id=q.dataset.pt; if(!o.many) return done([id]); const i=sel.indexOf(id); if(i>=0) sel.splice(i,1); else { if(o.max&&sel.length>=o.max) return toast("Up to "+o.max+" target"+(o.max>1?"s":""),false); sel.push(id); } reopen(draw); });
   if($("ptBack")) $("ptBack").onclick=o.back; $("ptNone").onclick=()=>fn([]); if($("ptGo")) $("ptGo").onclick=()=>done(sel);
  };

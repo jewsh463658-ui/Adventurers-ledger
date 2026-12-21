@@ -4,7 +4,7 @@ const MM={Careful:1,Distant:1,Empowered:1,Extended:1,Heightened:3,Quickened:2,Su
 const MM_AFTER=["Empowered","Seeking"]; // can join another metamagic on the same spell
 const econOf=t=>/bonus/i.test(t||"")?"b":/reaction/i.test(t||"")?"r":/^1 action/i.test(t||"")?"a":"x";
 const econName=e=>({a:"action",b:"bonus action",r:"reaction",x:"longer casting time"})[e];
-function cantripTier(){ const l=D().lv; return l>=17?4:l>=11?3:l>=5?2:1; }
+function cantripTier(){ const l=CLV||D().lv; return l>=17?4:l>=11?3:l>=5?2:1; }
 function mySpells(){
  const d=D(); const out=[]; const seen=new Set();
  const push=(e)=>{ const k=e.n+"|"+e.c; if(seen.has(k)) return; seen.add(k); out.push(e); };
@@ -212,7 +212,7 @@ function startResolve(s,e,lv,mm,tg){
 }
 // the DM's app rolls the saves; Heightened gives one target disadvantage, Careful protects allies
 function rvAskSave(ab){
- const me=RV, enc=tblEnc(), ally=id=>{ const x=enc.list.find(y=>y.id===id); return x&&(x.side==="party"||x.side==="ally"); };
+ const me=RV, enc=tblEnc(), ally=id=>{ const x=enc.list.find(y=>y.id===id); const t=s=>s==="party"||s==="ally"; return x&&t(x.side)===t((tblMine()||{}).side||"party"); };
  tableAsk("save",{targets:RV.tg,ab,dc:spellCaster(RV.e).dc,label:RV.n,dis:RV.mm.has("Heightened")?RV.tg.filter(id=>!ally(id)).slice(0,1):[],auto:RV.mm.has("Careful")?RV.tg.filter(ally).slice(0,Math.max(1,D().m.CHA)):[]},x=>{ me.saves=x.results||[]; if(RV===me) reopen(openResolve); });
 }
 // a condition the spell's text says it causes

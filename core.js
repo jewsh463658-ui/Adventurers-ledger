@@ -58,7 +58,7 @@ const LS="adventurers-ledger-v1";
 const clone=o=>JSON.parse(JSON.stringify(o));
 function fixChar(c){ const b=newChar(); for(const k in b) if(!(k in c)) c[k]=b[k]; ["ov","custom","money","base","abAdd"].forEach(k=>{ c[k]=Object.assign(clone(b[k]),c[k]||{}); }); return c; }
 function mergeDB(d){ const b=DEFDB(); if(!d||!Array.isArray(d.chars)) return b; b.savedAt=d.savedAt||0; b.chars=d.chars.map(fixChar); b.cur=d.cur; b.lib=Object.assign(b.lib,d.lib||{}); if(d.dm&&Array.isArray(d.dm.list)) b.dm=Object.assign(b.dm,d.dm); return b; }
-function useChar(id){ S=DB.chars.find(c=>c.id===id)||DB.chars[0]||null; DB.cur=S?S.id:null; undoStack.length=0; }
+function useChar(id){ if(typeof PIL!=="undefined"&&PIL) dmSelect(null); S=DB.chars.find(c=>c.id===id)||DB.chars[0]||null; DB.cur=S?S.id:null; undoStack.length=0; }
 
 // ================= Save: device + Claude account =================
 // One private document per character plus one for the app (current character, library),
@@ -66,6 +66,7 @@ function useChar(id){ S=DB.chars.find(c=>c.id===id)||DB.chars[0]||null; DB.cur=S
 let rdb=null, ruid=null, remoteState="local", writing=false, again=false, wTimer=0, readDone=false, assetsNS=null;
 const pushed={}; // id -> savedAt already written
 function persist(){
+ if(typeof pilotSync==="function") pilotSync();
  DB.savedAt=Date.now(); if(S) S.savedAt=DB.savedAt;
  try{localStorage.setItem(LS,JSON.stringify(DB));}catch(e){}
  if(rdb&&readDone){ clearTimeout(wTimer); wTimer=setTimeout(pushRemote,900); }
@@ -124,7 +125,7 @@ function toast(msg,undo){
  toastFn=typeof undo==="function"?undo:null;
  const t=$("toast"); $("toastMsg").textContent=msg; $("toastUndo").hidden=!undo; t.classList.add("on"); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("on"),3400);
 }
-function undoLast(){ const p=undoStack.pop(); if(!p) return; const log=S.log; const i=DB.chars.findIndex(c=>c.id===p.id); if(i<0) return; DB.chars[i]=p; S=p; S.log=log; persist(); renderAll(); toast("Undone",false); }
+function undoLast(){ const p=undoStack.pop(); if(!p) return; const log=S.log; const i=DB.chars.findIndex(c=>c.id===p.id), pil=typeof PIL!=="undefined"&&PIL&&PIL.id===p.id; if(i<0&&!pil) return; if(i>=0) DB.chars[i]=p; S=p; if(pil) _D=null; S.log=log; persist(); renderAll(); toast("Undone",false); }
 
 // ================= Helpers =================
 const $=id=>document.getElementById(id);
@@ -462,7 +463,7 @@ const TABS=[["play","Play",'<path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 1
  ["hero","Hero",'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'],
  ["dm","DM",'<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>']];
 let tab="play";
-function go(t,dir){ if(typeof tableAllowTab==="function"&&!tableAllowTab(t)){ toast("Your DM has locked your app to combat",false); return; } tab=t; document.querySelectorAll(".view").forEach(v=>{ const on=v.id==="v-"+t; v.classList.toggle("on",on); v.classList.remove("fromL","fromR"); if(on&&dir){ void v.offsetWidth; v.classList.add(dir>0?"fromR":"fromL"); } }); $("nav").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.t===t)); scrollTo(0,0); renderTab(); }
+function go(t,dir){ if(typeof tableAllowTab==="function"&&!tableAllowTab(t)){ toast("Your DM has locked your app to combat",false); return; } if(t!=="dm"&&typeof DMSEL!=="undefined"&&(DMSEL||PIL)){ dmSelect(null); renderHeader(); } tab=t; document.querySelectorAll(".view").forEach(v=>{ const on=v.id==="v-"+t; v.classList.toggle("on",on); v.classList.remove("fromL","fromR"); if(on&&dir){ void v.offsetWidth; v.classList.add(dir>0?"fromR":"fromL"); } }); $("nav").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.t===t)); scrollTo(0,0); renderTab(); }
 function bindTabSwipe(){
  let sx=0,sy=0,st=0,track=false;
  const blocked=el=>el.closest('input,select,textarea,.lvbar,.gal,.seg,.lvpick,.tray,.counter,nav,.step,.scroll');
