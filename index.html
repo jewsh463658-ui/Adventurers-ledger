@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Adventurer&#39;s Ledger</title>
+<meta name="claude:search" content="A phone app for building and playing any D&D 5e (2014) character at the table: pick race, class, subclass, background, feats and spells, edit or add anything by hand, and track hit points, spell slots, class resources, rests, conditions and combat with animated dice. Several characters in one app, with import from sheet-app XML exports.">
+<meta name="theme-color" content="#110f19">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ledger">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f1eff7,#110f19);--bg2:light-dark(#e4e1ef,#191626);
+--card:light-dark(#ffffff,#1b1828);--card2:light-dark(#f6f4fb,#221e33);
+--ink:light-dark(#1d1a2b,#ece9f7);--mut:light-dark(#5d5873,#a19cba);
+--line:light-dark(#d6d2e6,#332d4a);
+--ice:light-dark(#4b4fc4,#a8b0ff);--ice2:light-dark(#3a3da3,#d6daff);
+--ember:light-dark(#c4382c,#ff6a5b);--gold:light-dark(#a8740a,#f4c95d);--good:light-dark(#1d7a46,#6fe0a0);
+--glow:light-dark(rgba(75,79,196,.16),rgba(168,176,255,.22));
+--r:16px;--nav:68px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html{scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip;
+ padding-bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 20px)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ background:radial-gradient(120% 60% at 80% -10%,var(--glow),transparent 60%),radial-gradient(80% 50% at -10% 110%,var(--glow),transparent 60%)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+h1,h2,h3{font-family:Cinzel,Georgia,serif;font-weight:700;line-height:1.05;margin:0}
+h2{font-size:19px;letter-spacing:.02em}
+h3{font-size:16px}
+.mut{color:var(--mut)}
+.sm{font-size:14px}
+.wrap{max-width:760px;margin:0 auto;padding:0 14px}
+
+/* header */
+header{position:sticky;top:0;z-index:20;padding:calc(env(safe-area-inset-top) + 8px) 0 8px;
+ background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.hd{display:flex;align-items:center;gap:12px}
+.av{width:52px;height:52px;border-radius:50%;flex:none;box-shadow:0 0 0 2px var(--ice),0 0 18px var(--glow);background:var(--bg2);overflow:hidden}
+.av img{width:100%;height:100%;display:block}
+.who{flex:1}
+.who h1{font-size:21px}
+.who p{margin:2px 0 0;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hpPill{flex:none;text-align:right;padding:6px 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);min-width:92px}
+.hpPill b{font:800 22px/1 "Alegreya Sans";display:block}
+.hpPill span{font-size:12px;color:var(--mut)}
+.hpbar{height:6px;border-radius:6px;background:var(--bg2);overflow:hidden;margin-top:8px}
+.hpbar i{display:block;height:100%;background:linear-gradient(90deg,var(--ember),#ff9a6b);transition:width .4s}
+.hpbar i.t{background:var(--ice)}
+
+/* sections & cards */
+main{padding-top:14px}
+.view{display:none}.view.on{display:block;animation:fade .25s}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}}
+.view.on.fromR{animation:fromR .24s ease-out}.view.on.fromL{animation:fromL .24s ease-out}
+@keyframes fromR{from{opacity:.2;transform:translateX(40px)}}@keyframes fromL{from{opacity:.2;transform:translateX(-40px)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.card>h2,.card>.row>h2{margin-bottom:10px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sp{flex:1}
+.grid{display:grid;gap:8px}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:560px){.g3w{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+.stat{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 8px;text-align:center;position:relative}
+.stat b{display:block;font:800 24px/1.1 "Alegreya Sans"}
+.stat small{display:block;font-size:12px;color:var(--mut);margin-top:2px}
+button.stat:active{transform:scale(.97)}
+button.stat::after{content:"";position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:2px;transform:rotate(45deg);border:1.5px solid var(--ice);opacity:.7}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;
+ background:var(--card2);border:1px solid var(--line);font-weight:700}
+.btn.pri{background:var(--ice);color:light-dark(#fff,#14122a);border-color:transparent}
+.btn.red{background:var(--ember);color:#fff;border-color:transparent}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:10px}
+.btn:disabled{opacity:.4;cursor:default}
+.btn:not(:disabled):active{transform:scale(.97)}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;background:var(--card2);white-space:nowrap}
+.chip.on{background:var(--ice);color:light-dark(#fff,#14122a);border-color:transparent}
+.chip.warn{border-color:var(--ember);color:var(--ember)}
+.tag{font-size:12px;padding:1px 7px;border-radius:6px;background:var(--bg2);color:var(--mut);font-weight:700}
+
+/* slots */
+.slot{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.slot:last-child{border:0}
+.slot .lv{width:44px;font-weight:800;color:var(--mut);font-size:14px}
+.pips{display:flex;gap:8px;flex-wrap:wrap;flex:1}
+.pip{width:30px;height:30px;border-radius:50%;border:2px solid var(--ice);display:grid;place-items:center;transition:.15s}
+.pip.full{background:radial-gradient(circle at 35% 35%,var(--ice2),var(--ice));box-shadow:0 0 10px var(--glow)}
+.pip.x{border-radius:6px;transform:rotate(45deg) scale(.8);border-color:var(--gold)}
+.pip.x.full{background:var(--gold)}
+.pip.pact{border-color:#b48cff}.pip.pact.full{background:#b48cff}
+
+/* sorcery points */
+.spbig{display:flex;align-items:center;gap:14px}
+.spnum{font:800 44px/1 "Alegreya Sans";color:var(--ice)}
+.spbar{flex:1;height:12px;border-radius:8px;background:var(--bg2);overflow:hidden}
+.spbar i{display:block;height:100%;background:linear-gradient(90deg,var(--ice),var(--ice2));transition:width .3s}
+.mm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.mm button{text-align:left;padding:9px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card2);min-height:56px}
+.mm b{display:flex;justify-content:space-between;gap:6px}
+.mm em{font-style:normal;color:var(--ice);font-weight:800;white-space:nowrap}
+.mm small{display:block;color:var(--mut);font-size:12.5px;line-height:1.25;margin-top:2px}
+.mm button:disabled{opacity:.45}
+
+/* spells */
+.search{width:100%;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:16px}
+.lvbar{display:flex;gap:6px;overflow-x:auto;padding:10px 0 4px;scrollbar-width:none}
+.lvbar::-webkit-scrollbar{display:none}
+.lvbar .chip{min-height:34px;flex:none}
+.lvhead{display:flex;align-items:baseline;gap:8px;margin:16px 2px 8px}
+.lvhead h3{font-size:15px}
+.lvhead .pp{display:flex;gap:4px}
+.lvhead .pp i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ice)}
+.lvhead .pp i.f{background:var(--ice)}
+.sp-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin-bottom:7px}
+.sp-item .ic{width:38px;height:38px;flex:none;border-radius:10px;display:grid;place-items:center;font:700 13px Cinzel;color:var(--ice);background:var(--bg2);border:1px solid var(--line)}
+.sp-item .nm{font-weight:800;font-size:16.5px;display:block}
+.sp-item .meta{font-size:13px;color:var(--mut);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-item .q{flex:none;font-weight:800;font-size:14px;color:var(--ice)}
+
+/* sheets */
+.scrim{position:fixed;inset:0;background:rgba(8,6,16,.6);z-index:40;opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;max-height:90vh;overflow:auto;background:var(--card);border-radius:22px 22px 0 0;
+ border-top:1px solid var(--line);transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.9,.3,1);padding:10px 16px calc(18px + env(safe-area-inset-bottom));
+ max-width:760px;margin:0 auto;overscroll-behavior:contain}
+.sheet.on{transform:none}
+.grab{width:42px;height:5px;border-radius:5px;background:var(--line);margin:0 auto 10px;position:relative}
+.grab::after{content:"";position:absolute;left:-40px;right:-40px;top:-14px;bottom:-14px}
+.sheet h2{font-size:22px}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.kv div{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+.kv small{display:block;font-size:12px;color:var(--mut)}
+.kv b{font-size:14.5px}
+.desc{font-size:16px;line-height:1.55;margin:10px 0}
+.hi{font-size:15px;border-left:3px solid var(--ice);padding:4px 0 4px 10px;color:var(--mut)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card2)}
+.seg button{min-height:38px;padding:0 12px;font-weight:700;font-size:14px}
+.seg button.on{background:var(--ice);color:light-dark(#fff,#14122a)}
+.lvpick{display:flex;gap:6px;flex-wrap:wrap}
+.lvpick button{min-width:44px;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:800}
+.lvpick button.on{background:var(--ice);color:light-dark(#fff,#14122a);border-color:transparent}
+.lvpick button:disabled{opacity:.35}
+
+/* dice */
+.stage{position:relative;min-height:150px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;padding:16px 6px;
+ border-radius:18px;background:radial-gradient(90% 120% at 50% 0%,color-mix(in srgb,var(--ice) 16%,transparent),transparent 70%),var(--bg2);border:1px solid var(--line);overflow:hidden}
+.die{--sz:74px;width:var(--sz);height:var(--sz);position:relative;display:grid;place-items:center;flex:none}
+.die svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.die .f{fill:color-mix(in srgb,var(--ice) 22%,var(--card));stroke:var(--ice);stroke-width:2.2;stroke-linejoin:round}
+.die .e{fill:none;stroke:var(--ice);stroke-width:1.2;opacity:.55}
+.die b{position:relative;font:800 calc(var(--sz)*.36)/1 "Alegreya Sans";text-shadow:0 1px 0 rgba(0,0,0,.25)}
+.die .k{position:absolute;bottom:-16px;left:0;right:0;text-align:center;font-size:11px;color:var(--mut);font-weight:700}
+.die.sm{--sz:50px}.die.xs{--sz:40px}
+.die.tumble{animation:tumble .75s cubic-bezier(.3,.6,.3,1)}
+@keyframes tumble{0%{transform:translate(var(--tx),-70px) rotate(var(--rot)) scale(.6);opacity:0}
+ 30%{opacity:1}60%{transform:translate(calc(var(--tx)*-.3),6px) rotate(calc(var(--rot)*-.25)) scale(1.05)}
+ 80%{transform:translate(0,-6px) rotate(8deg)}100%{transform:none}}
+.die.crit .f{fill:color-mix(in srgb,var(--gold) 35%,var(--card));stroke:var(--gold)}
+.die.crit{filter:drop-shadow(0 0 12px var(--gold))}
+.die.fumble .f{fill:color-mix(in srgb,var(--ember) 30%,var(--card));stroke:var(--ember)}
+.die.drop{opacity:.35;transform:scale(.85)}
+.die.drop b{text-decoration:line-through}
+.res{text-align:center;padding:14px 0 4px}
+.res .lbl{font-weight:800;font-size:15px;color:var(--mut)}
+.res .tot{font:800 64px/1 "Alegreya Sans";margin:6px 0 2px;transition:color .2s}
+.res .tot.crit{color:var(--gold);text-shadow:0 0 22px color-mix(in srgb,var(--gold) 55%,transparent)}
+.res .tot.fumble{color:var(--ember)}
+.res .brk{font-size:15px;color:var(--mut);word-break:break-word}
+.res .brk b{color:var(--ink)}
+.verdict{display:inline-block;margin-top:8px;padding:4px 12px;border-radius:999px;font-weight:800;font-size:14px}
+.verdict.ok{background:color-mix(in srgb,var(--good) 20%,transparent);color:var(--good)}
+.verdict.no{background:color-mix(in srgb,var(--ember) 18%,transparent);color:var(--ember)}
+.verdict.cr{background:color-mix(in srgb,var(--gold) 22%,transparent);color:var(--gold)}
+.tray{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.tray button{min-height:56px;border-radius:12px;border:1px solid var(--line);background:var(--card2);font-weight:800;position:relative}
+.tray button span{display:block;font-size:11px;color:var(--mut);font-weight:700}
+.tray button em{position:absolute;top:4px;right:6px;font-style:normal;background:var(--ice);color:light-dark(#fff,#14122a);border-radius:999px;font-size:11px;padding:0 6px}
+.log{margin-top:12px;max-height:220px;overflow:auto;font-size:14px}
+.log div{display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.log div b{margin-left:auto}
+
+.fab{position:fixed;right:16px;bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 14px);z-index:30;width:62px;height:62px;border-radius:18px;
+ background:var(--ice);box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 4px color-mix(in srgb,var(--ice) 25%,transparent);display:grid;place-items:center}
+.fab svg{width:40px;height:40px}
+
+nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav .in{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));max-width:760px;margin:0 auto;height:var(--nav)}
+nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;letter-spacing:-.01em;font-weight:700;color:var(--mut)}
+nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{color:var(--ice)}
+
+.toast{position:fixed;left:50%;bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 90px);transform:translate(-50%,20px);opacity:0;z-index:50;
+ background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:700;display:flex;gap:12px;align-items:center;transition:.2s;pointer-events:none;max-width:92vw}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast button{color:var(--ice2);font-weight:800;text-decoration:underline}
+
+.skill{display:flex;align-items:center;gap:10px;width:100%;padding:10px 4px;border-bottom:1px dashed var(--line);text-align:left}
+.skill:last-child{border:0}
+.skill .dot{width:12px;height:12px;border-radius:50%;border:2px solid var(--ice);flex:none}
+.skill .dot.p{background:var(--ice)}
+.skill .dot.e{background:var(--gold);border-color:var(--gold)}
+.skill .ab{font-size:12px;color:var(--mut);font-weight:700;width:34px}
+.skill b{margin-left:auto;font-size:18px;min-width:40px;text-align:right}
+.abil{text-align:center;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px 6px}
+.abil small{display:block;font:700 12px Cinzel;letter-spacing:.06em;color:var(--mut)}
+.abil button{display:block;width:100%}
+.abil .m{font:800 28px/1.1 "Alegreya Sans"}
+.abil .sc{font-size:13px;color:var(--mut)}
+.abil .sv{margin-top:6px;font-size:13px;font-weight:800;border-top:1px solid var(--line);padding-top:6px}
+.abil .sv.p{color:var(--ice)}
+
+.list{margin:0;padding-left:18px}
+.list li{margin:4px 0}
+.feat{padding:10px 0;border-bottom:1px dashed var(--line)}
+.feat:last-child{border:0}
+.feat b{display:block}
+.feat p{margin:2px 0 0;font-size:14.5px;color:var(--mut)}
+
+.counter{display:flex;align-items:center;gap:8px}
+.counter b{font:800 26px/1 "Alegreya Sans";min-width:56px;text-align:center}
+.cbtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);font:800 22px/1 "Alegreya Sans"}
+
+.hero{border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:var(--bg2)}
+.hero img{display:block;width:100%;height:auto}
+.gal{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.gal>*{flex:0 0 100%;scroll-snap-align:center}
+
+.dlg-in{width:100%;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:0 14px;font-size:24px;font-weight:800;text-align:center}
+textarea{width:100%;min-height:120px;border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:10px;font-size:13px}
+select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:0 10px;font-size:16px;max-width:100%}
+
+.cls{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card2);margin-bottom:7px}
+.cls .hdie{width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;font-weight:800;color:var(--ice);border:1.5px solid var(--ice)}
+.cls.on{border-color:var(--ice);box-shadow:0 0 0 2px var(--glow)}
+.gain{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.gain h3{font-size:14px;margin-bottom:4px}
+.ctr{color:var(--ember);font-weight:700}
+details summary{cursor:pointer;font-weight:800;min-height:40px;display:flex;align-items:center}
+.cond{display:flex;flex-wrap:wrap;gap:6px}
+.mmb{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;padding:9px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card2);margin-bottom:6px;min-height:44px}
+.mmb i{width:20px;height:20px;border-radius:6px;border:2px solid var(--ice);flex:none;margin-top:2px}
+.mmb[aria-checked=true]{border-color:var(--ice);box-shadow:0 0 0 2px var(--glow)}
+.mmb[aria-checked=true] i{background:var(--ice);box-shadow:inset 0 0 0 3px var(--card2)}
+.mmb:disabled{opacity:.5}
+.cbton{width:100%;min-height:48px;margin-bottom:12px;display:flex;flex-direction:column;align-items:center;gap:2px}.cbton small{font-weight:500;color:var(--mut);font-size:12px}
+.cbt{border-color:var(--ember);box-shadow:0 0 0 1px rgba(255,120,90,.18),0 8px 28px rgba(0,0,0,.35)}
+.rscs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+.rsc{display:flex;flex-direction:column;align-items:center;padding:8px 2px;border-radius:12px;border:1px solid var(--ice);background:var(--card2);min-height:48px}
+.rsc b{font-size:13.5px}.rsc small{font-size:11.5px;color:var(--ice)}
+.rsc.used{border-color:var(--line);opacity:.55}.rsc.used small{color:var(--mut)}
+.cbcount{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card2)}
+.cbslots{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px}
+.rvt{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:var(--card2)}
+.rvl{gap:6px;margin:6px 0 0;flex-wrap:wrap}.good{color:var(--good)}.bad{color:var(--ember)}
+.cbsec{margin-top:10px}.cbsec.dim{opacity:.55}.cbh{font:700 12px/1.2 'Alegreya Sans';letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:6px}
+.chip:disabled{opacity:.4}.warn{color:var(--ember)}
+.mmb b{display:block;font-size:15px}.mmb small{display:block;color:var(--mut);font-size:13px;line-height:1.3}
+.pucw{flex:none;filter:drop-shadow(0 0 calc(2px + 16px*var(--g)) var(--ice))}
+.puc{width:44px;height:60px;clip-path:polygon(50% 0,88% 28%,72% 100%,28% 100%,12% 28%);background:linear-gradient(160deg,#effeff,var(--ice) 42%,#0b4652);opacity:calc(.3 + .7*var(--g))}
+.cond button{min-height:34px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.hpPill{display:flex;flex-direction:column;align-items:flex-end;padding:4px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.hpPill b{font:800 24px/1 "Alegreya Sans"}.hpPill span{font-size:12px;color:var(--mut)}
+.hpbar{height:5px;border-radius:4px;background:var(--bg2);margin-top:8px;overflow:hidden}.hpbar i{display:block;height:100%;background:linear-gradient(90deg,var(--good),var(--ice));transition:width .3s}
+.view{display:none;padding-top:14px}.view.on{display:block}
+.view.fromR{animation:fromR .22s ease}.view.fromL{animation:fromL .22s ease}
+@keyframes fromR{from{transform:translateX(30px);opacity:.3}}@keyframes fromL{from{transform:translateX(-30px);opacity:.3}}
+.who{cursor:pointer;text-align:left}.who h1 .sw{font-size:14px;color:var(--mut);margin-left:6px}
+.fld{display:block;margin:8px 0}.fld>span{display:block;font-size:13px;font-weight:700;color:var(--mut);margin-bottom:3px}
+.fld input,.fld select,.fld textarea{width:100%}
+input.in{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:0 12px;font-size:16px;width:100%}
+input.in.n{width:76px;text-align:center;font-weight:800}
+textarea.in{min-height:80px;font-size:15px}
+.f2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.f3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sum{font-size:12px;padding:1px 7px;border-radius:6px;border:1px dashed var(--gold);color:var(--gold);font-weight:700;white-space:nowrap}
+.srd{font-size:12px;padding:1px 7px;border-radius:6px;background:var(--bg2);color:var(--mut);font-weight:700;white-space:nowrap}
+.pick{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card2);margin-bottom:6px;min-height:48px}
+.pick.on{border-color:var(--ice);box-shadow:0 0 0 2px var(--glow)}
+.pick .sp b{display:block}.pick .sp small{display:block;color:var(--mut);font-size:13px;line-height:1.3}
+.step{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}.step::-webkit-scrollbar{display:none}
+.step .chip{min-height:36px;flex:none}
+.rsrc{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}.rsrc:last-child{border:0}
+.rsrc .sp b{display:block}.rsrc .sp small{color:var(--mut);font-size:12.5px}
+.empty{text-align:center;padding:30px 10px}
+.ph{width:100%;aspect-ratio:1;border-radius:var(--r);display:grid;place-items:center;background:var(--bg2);border:1px dashed var(--line)}
+.ph img{width:100%;height:100%;object-fit:cover;border-radius:var(--r)}
+.av .init{display:grid;place-items:center;width:100%;height:100%;font:700 20px Cinzel;color:var(--ice)}
+
+/* stat blocks, monster editor, campaign */
+.sb{background:var(--card2);border:1px solid var(--line);border-top:3px solid var(--ember);border-bottom:3px solid var(--ember);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:15px}
+.sb hr{border:0;border-top:2px solid color-mix(in srgb,var(--ember) 60%,transparent);margin:8px 0}
+.sb p{margin:3px 0}.sb .sb-t{font-style:italic;color:var(--mut)}.sb-l b{color:var(--ember)}
+.sb-ab{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;font-size:13px}.sb-ab b{color:var(--ember)}
+.sb-h{font-family:Cinzel,Georgia,serif;color:var(--ember);border-bottom:1px solid color-mix(in srgb,var(--ember) 50%,transparent);margin:12px 0 6px;padding-bottom:2px}
+.sb-a{margin:6px 0 !important}
+.meit{border:1px dashed var(--line);border-radius:12px;padding:8px;margin:8px 0}
+.camp-code{font:800 20px/1 "Alegreya Sans";letter-spacing:.14em;padding:8px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+/* DM tab */
+.dmrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 10px 10px 8px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--ember);background:var(--card2);margin-bottom:6px}
+.dmrow.s-party{border-left-color:var(--ice)}.dmrow.s-ally{border-left-color:var(--good)}.dmrow.s-neutral{border-left-color:var(--gold)}
+.dmrow.on{box-shadow:0 0 0 2px var(--ice);background:color-mix(in srgb,var(--ice) 12%,var(--card2))}
+.dmrow.down{opacity:.55}.dmrow.down .hp b{color:var(--ember)}
+.dmrow .ini{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);font:800 18px "Alegreya Sans"}
+.dmrow small{display:block;color:var(--mut);font-size:13px;line-height:1.3}
+.dmrow .hp{flex:none;text-align:right;min-width:52px}.dmrow .hp b{font-size:22px;display:block;line-height:1}.dmrow .hp em{font-style:normal;font-size:13px;color:var(--ice)}
+.dmrow .hpb{display:block;height:4px;border-radius:2px;background:var(--line);margin-top:5px;overflow:hidden}.dmrow .hpb i{display:block;height:100%;background:var(--good)}
+.dmrow.down .hpb i{background:var(--ember)}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="hd">
+   <div class="av" id="hdAv"></div>
+   <button class="who" id="who" aria-label="Switch character"><h1 id="hdName">New character</h1><p id="subline"></p></button>
+   <button class="hpPill" id="hpPill" aria-label="Change hit points"><b id="hpNow">0</b><span id="hpMax">of 0 HP</span></button>
+  </div>
+  <div class="hpbar"><i id="hpBar" style="width:100%"></i></div>
+ </div>
+</header>
+<main class="wrap">
+ <section class="view on" id="v-play"></section>
+ <section class="view" id="v-spells"></section>
+ <section class="view" id="v-feat"></section>
+ <section class="view" id="v-skills"></section>
+ <section class="view" id="v-gear"></section>
+ <section class="view" id="v-build"></section>
+ <section class="view" id="v-hero"></section>
+ <section class="view" id="v-dm"></section>
+</main>
+<button class="fab" id="fab" aria-label="Open the dice tray">
+ <svg viewBox="0 0 40 40"><polygon points="20,3 35,11.5 35,28.5 20,37 5,28.5 5,11.5" fill="none" stroke="#14122a" stroke-width="2.4" stroke-linejoin="round"/><polygon points="20,10 29,25 11,25" fill="none" stroke="#14122a" stroke-width="2" stroke-linejoin="round"/></svg>
+</button>
+<nav><div class="in" id="nav"></div></nav>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
+<script src="icons.js"></script>
+<script src="core.js"></script>
+<script src="play.js"></script>
+<script src="spellcast.js"></script>
+<script src="build.js"></script>
+<script src="random.js"></script>
+<script src="dm.js"></script>
+<script src="monsters.js"></script>
+<script src="lib/peerjs.min.js"></script>
+<script src="campaign-p2p.js"></script>
+<script>if("serviceWorker" in navigator&&location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
+<script src="tabs.js"></script>
+</body>
+</html>

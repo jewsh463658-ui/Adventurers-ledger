@@ -1,0 +1,38 @@
+# Adventurer's Ledger
+
+A phone app for D&D 5e (2014 rules): build characters, play them at the table, run encounters with monsters, and play together with friends, peer to peer.
+
+**Open it:** the GitHub Pages link for this repository. On a phone, use **Add to Home Screen** to install it like an app.
+
+## What's in it
+
+- **Characters:** build any 5e character by hand, or roll a random one up to a level you choose. Track HP, spell slots, class resources, rests, conditions and combat, with animated dice.
+- **DM tab:** an encounter tracker for your party, other players and monsters, with initiative order, HP, AC and conditions.
+- **Monsters:** 334 stat blocks from the free 5e rules (SRD 5.1), plus monsters you make yourself. Roll their attacks against AC, and their breath weapons and other saving-throw actions against several targets at once.
+- **Play online:** the DM hosts a campaign and gets a 6-letter code. Players join with the code and pick a character.
+
+## How playing online works
+
+- Phones connect **directly to each other** (WebRTC). The free PeerJS service only introduces them; game data doesn't pass through a server, and nobody needs an account.
+- **Nobody's app changes anyone else's data.** Each player's app sends a live copy of its character to the DM every 5 seconds. The DM's app sends requests (damage, healing, temp HP, conditions), and the player's app applies them to its own character, with a message each time.
+- **The DM's app has to be open** for players to be connected. Requests wait in the DM's app until the player's app takes them, so a player who was away catches up when they reconnect.
+- Some strict networks (certain mobile carriers and work or school Wi-Fi) block direct connections between devices. If a player can't connect, try switching between Wi-Fi and mobile data.
+
+## Saving
+
+Everything is saved in the browser on each device. To move characters to another device or keep a copy, use **Build > Import & backup**. Clearing the browser's site data deletes them, so keep a backup.
+
+## Putting it online with GitHub Pages
+
+1. Upload these files to a GitHub repository (keep the folders).
+2. In the repository, open **Settings > Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, pick the `main` branch and the `/ (root)` folder, and save.
+4. After a minute or two, the page shows your link, like `https://<your-name>.github.io/<repository>/`.
+
+The app has to be opened from a web address (GitHub Pages or any web server). Opening `index.html` straight from a downloaded folder won't load the rules data.
+
+## Credits
+
+This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Monster data converted from the [5e-database](https://github.com/5e-bits/5e-database) project (MIT License). Peer-to-peer connections by [PeerJS](https://peerjs.com) (MIT License).
