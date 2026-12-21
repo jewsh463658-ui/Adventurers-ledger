@@ -198,6 +198,8 @@ function campJoinFail(code){
  openSheet('<h2>Couldn\'t reach '+esc(code)+'</h2><p class="sm">It tried a direct connection and the backup route. Check these, then try again:</p><ul class="list sm"><li>The DM\'s app is open on its DM tab and says players can join.</li><li>The code is exactly '+esc(code)+'. A new campaign has a new code.</li><li>Both devices use the same web address, with the newest version: reload the page on each. The Claude version of the Ledger can\'t join a campaign hosted on the website.</li><li>This device is online.</li></ul><div class="acts"><button class="btn" id="cfX">Close</button><button class="btn pri" id="cfR" style="margin-left:auto">Try again</button></div>');
  $("cfX").onclick=closeSheet; $("cfR").onclick=()=>openJoin(code);
 }
+// shown on the DM tab so two devices can be compared; index.html sets it on every script
+const APP_VER=((document.querySelector('script[src*="?v="]')||{}).src||"").split("?v=")[1]||"";
 const inviteLink=code=>location.origin+location.pathname+"#join-"+code;
 let campPushT=0;
 function campPush(){ clearTimeout(campPushT); campPushT=setTimeout(()=>DB.chars.forEach(c=>{ if(c.camp){ const k=pconn[c.camp.code]; if(k&&k.conn&&k.conn.open){ const s=JSON.stringify(campPayload(c)); if(s!==campSig[c.id]) playerSend(c); } } }),400); }
@@ -247,6 +249,7 @@ function campCard(){
  h+='<h3 style="margin:10px 0 6px">Your characters in campaigns</h3>';
  h+=mine.map(c=>{ const k=pconn[c.camp.code]; const st=k?(PLAYER_TXT[k.state]||""):PLAYER_TXT.connecting; return '<div class="rsrc"><span class="sp"><b>'+esc(c.name)+'</b><small>In '+esc(c.camp.name)+' ('+esc(c.camp.code)+') \u00b7 '+esc(st)+(k&&k.state==="open"&&k.relay?' (backup route)':'')+'</small></span><button class="btn sm" data-cpl="'+c.id+'">Leave</button></div>'; }).join("")||'<p class="sm mut">None yet.</p>';
  h+='<div class="acts"><button class="btn sm" id="cpJoin">Join a campaign</button></div>';
+ if(APP_VER) h+='<p class="sm mut" style="margin:0">Version '+esc(APP_VER)+'. Every device in a campaign should show the same one; reload to update.</p>';
  return h+'</div>';
 }
 function bindCampCard(){
