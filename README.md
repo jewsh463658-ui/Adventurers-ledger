@@ -19,10 +19,12 @@ A phone app for D&D 5e (2014 rules): build characters, play them at the table, r
 
 ## How playing online works
 
-- Phones connect **directly to each other** (WebRTC). The free PeerJS service only introduces them; game data doesn't pass through a server, and nobody needs an account.
+- It works across phones, tablets and computers in any mix. Devices connect **directly to each other** (WebRTC) when they can; the free PeerJS service only introduces them. Nobody needs an account.
+- When two devices can't reach each other directly (mobile data, guest or work Wi-Fi), a **backup route** takes over after a few seconds. It passes the same messages through free public message servers (MQTT brokers run by EMQX, HiveMQ and Mosquitto), encrypted with a key made from the campaign code. Share the code only with your players.
+- **Copy invite link** on the DM tab gives a link that opens the join screen with the code filled in. Characters are saved on each device, so bring yours over with Build > Import & backup if you made it somewhere else.
 - **Nobody's app changes anyone else's data.** Each player's app sends a live copy of its character to the DM every 5 seconds. The DM's app sends requests (damage, healing, temp HP, conditions), and the player's app applies them to its own character, with a message each time.
 - **The DM's app has to be open** for players to be connected. Requests wait in the DM's app until the player's app takes them, so a player who was away catches up when they reconnect.
-- Some strict networks (certain mobile carriers and work or school Wi-Fi) block direct connections between devices. If a player can't connect, try switching between Wi-Fi and mobile data.
+- If a player can't connect, check that the DM's app is open, that both devices show the same web address, and that both have been reloaded since the last update.
 
 ## Saving
 

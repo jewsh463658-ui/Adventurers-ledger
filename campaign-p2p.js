@@ -1,7 +1,8 @@
 "use strict";
 // ================= Live campaign, peer to peer (standalone version) =================
 // The DM's app hosts the campaign under its code; players' apps connect straight to it (WebRTC
-// through PeerJS; a free public service only introduces the phones to each other).
+// through PeerJS; a free public service only introduces the devices to each other). If they can't reach
+// each other, relay.js carries the same messages, encrypted, over an ordinary web connection.
 // Nobody's app changes anyone else's data:
 //  - a player's app sends a live copy of its character to the DM every 5 seconds and on change
 //  - the DM's app keeps those copies and sends requests (damage, healing, temp HP, conditions)
@@ -13,7 +14,8 @@ const DEVICE=(()=>{ try{ let d=localStorage.getItem("adv-ledger-device"); if(!d)
 let REMOTE={}, campDMReady=false, campLast=0, campStarted=false;
 let host=null, hostState="off", hostConns=new Map();
 let ppeer=null, pconn={}, pendingJoin=null, campSig={};
-const campOK=()=>typeof Peer!=="undefined";
+const peerOK=()=>typeof Peer!=="undefined";
+const campOK=()=>peerOK()||relayOK();
 const campCode=()=>{ const a="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s=""; for(let i=0;i<6;i++) s+=a[Math.floor(Math.random()*a.length)]; return s; };
 const cleanCode=c=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,8);
 const peerIdFor=code=>PEER_PREFIX+code.toLowerCase();
@@ -44,30 +46,38 @@ function campShow(cid){
  return v;
 }
 function campRebuild(){ REMOTE={}; Object.keys(DB.dm.copies||{}).forEach(k=>{ const v=campShow(k); if(v) REMOTE[k]=v; }); DB.dm.list.forEach(e=>{ if(e.rc&&REMOTE[e.rc]) e.cache=Object.assign({},REMOTE[e.rc],{sheet:undefined}); }); }
+function hostConn(conn){
+ const up=()=>{ hostConns.set(conn.peer,{conn,cids:new Set()}); conn.send({t:"welcome",name:DB.dm.campName||DB.dm.camp,code:DB.dm.camp}); if(typeof encSnapshot==="function") try{ conn.send({t:"enc",enc:encSnapshot()}); }catch(e){} };
+ conn.on("open",up);
+ conn.on("data",m=>hostData(conn,m));
+ conn.on("close",()=>{ hostConns.delete(conn.peer); redrawDM(); });
+ conn.on("error",()=>{});
+}
 function hostStart(code){
  if(!campOK()) return;
- if(host&&host._code===code&&!host.destroyed) return;
- hostStop(); hostState="connecting";
+ relayHost(code,hostConn);
+ if(!peerOK()){ campDMReady=true; return; }
+ // a computer that slept, or a tab left in the background, can fall off the introduction service: get back on
+ if(host&&host._code===code&&!host.destroyed){ if(host.disconnected&&Date.now()-(host._re||0)>8000){ host._re=Date.now(); try{ host.reconnect(); }catch(e){} } return; }
+ if(host){ try{ host.destroy(); }catch(e){} } hostState="connecting";
  const p=new Peer(peerIdFor(code),PEER_OPTS); p._code=code; host=p;
  p.on("open",()=>{ hostState="open"; campDMReady=true; redrawDM(); });
- p.on("connection",conn=>{
-  conn.on("open",()=>{ hostConns.set(conn.peer,{conn,cids:new Set()}); conn.send({t:"welcome",name:DB.dm.campName||code,code}); if(typeof encSnapshot==="function") try{ conn.send({t:"enc",enc:encSnapshot()}); }catch(e){} });
-  conn.on("data",m=>hostData(conn,m));
-  conn.on("close",()=>{ hostConns.delete(conn.peer); redrawDM(); });
-  conn.on("error",()=>{});
- });
- p.on("disconnected",()=>{ if(!p.destroyed) try{ p.reconnect(); }catch(e){} });
+ p.on("connection",hostConn);
+ p.on("disconnected",()=>{ if(host===p&&!p.destroyed){ p._re=Date.now(); setTimeout(()=>{ if(!p.destroyed&&p.disconnected) try{ p.reconnect(); }catch(e){} },1500); } });
  p.on("error",e=>{
-  if(e.type==="unavailable-id"){ hostState="taken"; setTimeout(()=>{ if(DB.dm.camp===code&&hostState==="taken"){ hostStop(); hostStart(code); } },8000); }
+  if(e.type==="unavailable-id"){ hostState="taken"; setTimeout(()=>{ if(DB.dm.camp===code&&hostState==="taken"&&host===p){ try{ p.destroy(); }catch(x){} host=null; hostStart(code); } },8000); }
   else if(/network|server-error|socket|browser-incompatible/.test(e.type)) hostState=e.type==="browser-incompatible"?"nobrowser":"offline";
   redrawDM();
  });
+ campDMReady=true;
 }
-function hostStop(){ if(host){ try{ host.destroy(); }catch(e){} } host=null; hostConns.clear(); hostState="off"; }
+function hostStop(){ if(host){ try{ host.destroy(); }catch(e){} } host=null; relayHostStop(); hostConns.clear(); hostState="off"; }
+const hostReady=()=>hostState==="open"||relayUp();
 function hostData(conn,m){
  if(!m||typeof m!=="object") return;
  const h=hostConns.get(conn.peer);
  if(/^(init|endturn|atk|save|dmg|cond|use|contest)$/.test(m.t)){ if(typeof tableHost==="function") tableHost(conn,m); return; }
+ if(m.t==="alive"){ const cp=(DB.dm.copies||{})[m.cid]; if(cp){ cp.seen=Date.now(); cp.peer=conn.peer; hostSendPending(m.cid); } campLast=Date.now(); return; }
  if(m.t==="state"&&m.p&&typeof m.p==="object"&&m.p.cid){
   const p=m.p, cid=String(p.cid).slice(0,40); if(h) h.cids.add(cid);
   DB.dm.copies=DB.dm.copies||{}; const isNew=!DB.dm.copies[cid];
@@ -107,28 +117,36 @@ function playerPeer(){
  ppeer=new Peer(PEER_OPTS);
  ppeer.on("disconnected",()=>{ if(ppeer&&!ppeer.destroyed) try{ ppeer.reconnect(); }catch(e){} });
  ppeer.on("error",e=>{
-  if(e.type==="peer-unavailable"){ const m=String(e.message||"").match(/adv-ledger-([a-z0-9]+)/i); const code=m?m[1].toUpperCase():null;
-   if(code&&pconn[code]) pconn[code].state="nohost";
-   if(pendingJoin&&(!code||pendingJoin.code===code)){ toast("No DM is hosting "+pendingJoin.code+" right now. The DM's app has to be open.",false); pendingJoin=null; }
-  } else if(/network|server-error|socket/.test(e.type)){ Object.values(pconn).forEach(x=>{ if(x.state!=="open") x.state="offline"; }); }
+  // the DM can still be there on the backup route, so go straight to it
+  if(e.type==="peer-unavailable"){ const m=String(e.message||"").match(/adv-ledger-([a-z0-9]+)/i), code=m?m[1].toUpperCase():null; if(code&&pconn[code]&&pconn[code].state!=="open"){ pconn[code].nohost=true; playerRelay(code); } }
+  else if(/network|server-error|socket|browser-incompatible/.test(e.type)) Object.keys(pconn).forEach(c=>{ if(pconn[c].state!=="open") playerRelay(c); });
   redrawDM();
  });
  return ppeer;
 }
+// use whichever route opens first for this code
+function playerAdopt(code,rec,conn){
+ if(pconn[code]!==rec||rec.state==="open"){ try{ conn.close(); }catch(e){} return; }
+ rec.conn=conn; rec.state="open"; rec.heard=Date.now(); rec.relay=!!conn.relay; playerOpened(code); redrawDM();
+}
+function playerWire(code,rec,conn){
+ conn.on("data",m=>{ if(rec.conn===conn||rec.state!=="open") playerData(code,m); });
+ conn.on("close",()=>{ if(pconn[code]===rec&&rec.conn===conn){ rec.state="closed"; rec.since=0; redrawDM(); } });
+ conn.on("error",()=>{});
+}
+function playerRelay(code){ const rec=pconn[code]; if(!rec||rec.relayTried||rec.state==="open") return; rec.relayTried=true; redrawDM(); relayJoin(code,conn=>{ playerWire(code,rec,conn); playerAdopt(code,rec,conn); },()=>pconn[code]===rec&&rec.state!=="open"); }
 function playerConnect(code){
  if(!campOK()) return;
  const cur=pconn[code];
  if(cur&&cur.conn&&cur.conn.open&&cur.state==="open") return;
- if(cur&&cur.state==="connecting"&&Date.now()-cur.since<12000) return;
+ if(cur&&cur.state==="connecting"&&Date.now()-cur.since<20000) return;
+ const rec=pconn[code]={conn:null,state:"connecting",since:Date.now(),name:cur&&cur.name};
+ // straight to the backup route if that's what worked last time, otherwise after four seconds
+ if(!peerOK()||(cur&&cur.relay)) playerRelay(code); else setTimeout(()=>{ if(pconn[code]===rec) playerRelay(code); },4000);
+ setTimeout(()=>{ if(pconn[code]===rec&&rec.state==="connecting"){ rec.state=rec.nohost?"nohost":"closed"; redrawDM(); } },19000);
+ if(!peerOK()) return;
  const P=playerPeer();
- const go=()=>{
-  const conn=P.connect(peerIdFor(code),{reliable:true});
-  pconn[code]={conn,state:"connecting",since:Date.now(),name:cur&&cur.name};
-  conn.on("open",()=>{ if(pconn[code].conn!==conn) return; pconn[code].state="open"; pconn[code].heard=Date.now(); playerOpened(code); redrawDM(); });
-  conn.on("data",m=>playerData(code,m));
-  conn.on("close",()=>{ if(pconn[code]&&pconn[code].conn===conn){ pconn[code].state="closed"; redrawDM(); } });
-  conn.on("error",()=>{});
- };
+ const go=()=>{ if(pconn[code]!==rec||rec.state==="open") return; const conn=P.connect(peerIdFor(code),{reliable:true}); if(!conn) return playerRelay(code); playerWire(code,rec,conn); conn.on("open",()=>playerAdopt(code,rec,conn)); };
  if(P.open) go(); else P.once("open",go);
 }
 function playerOpened(code){
@@ -163,11 +181,11 @@ function playerData(code,m){
 function campJoin(code,cid){
  code=cleanCode(code); if(code.length<4) return toast("Type the campaign code your DM gave you",false);
  if(!campOK()) return toast("Live play couldn't load. Check your internet connection.",false);
- pendingJoin={code,cid}; toast("Looking for the DM\u2026",false);
+ pendingJoin={code,cid}; toast("Looking for the DM. This can take up to 20 seconds\u2026",false);
  if(pconn[code]&&pconn[code].conn&&pconn[code].conn.open) return playerOpened(code);
  if(pconn[code]) pconn[code].since=0;
  playerConnect(code);
- setTimeout(()=>{ if(pendingJoin&&pendingJoin.code===code){ pendingJoin=null; toast("Couldn't reach the DM for "+code+". Check the code, and that the DM's app is open.",false); } },15000);
+ setTimeout(()=>{ if(pendingJoin&&pendingJoin.code===code){ pendingJoin=null; campJoinFail(code); } },20000);
 }
 function campLeave(cid){
  const c=DB.chars.find(x=>x.id===cid); if(!c||!c.camp) return; const code=c.camp.code;
@@ -176,13 +194,18 @@ function campLeave(cid){
  if(!DB.chars.some(x=>x.camp&&x.camp.code===code)&&k){ setTimeout(()=>{ try{ k.conn.close(); }catch(e){} },300); delete pconn[code]; }
  renderAll(); toast(c.name+" left the campaign",false);
 }
+function campJoinFail(code){
+ openSheet('<h2>Couldn\'t reach '+esc(code)+'</h2><p class="sm">It tried a direct connection and the backup route. Check these, then try again:</p><ul class="list sm"><li>The DM\'s app is open on its DM tab and says players can join.</li><li>The code is exactly '+esc(code)+'. A new campaign has a new code.</li><li>Both devices use the same web address, with the newest version: reload the page on each. The Claude version of the Ledger can\'t join a campaign hosted on the website.</li><li>This device is online.</li></ul><div class="acts"><button class="btn" id="cfX">Close</button><button class="btn pri" id="cfR" style="margin-left:auto">Try again</button></div>');
+ $("cfX").onclick=closeSheet; $("cfR").onclick=()=>openJoin(code);
+}
+const inviteLink=code=>location.origin+location.pathname+"#join-"+code;
 let campPushT=0;
 function campPush(){ clearTimeout(campPushT); campPushT=setTimeout(()=>DB.chars.forEach(c=>{ if(c.camp){ const k=pconn[c.camp.code]; if(k&&k.conn&&k.conn.open){ const s=JSON.stringify(campPayload(c)); if(s!==campSig[c.id]) playerSend(c); } } }),400); }
 
 // ================= the 5-second loop =================
 function campTick(){
  if(!campOK()||!dataReady) return;
- if(DB.dm.camp){ hostStart(DB.dm.camp); hostConns.forEach(h=>{ if(h.conn.open) try{ h.conn.send({t:"ping",name:DB.dm.campName||DB.dm.camp}); }catch(e){} }); if(typeof encBroadcast==="function") encBroadcast(true); Object.keys(DB.dm.copies||{}).forEach(hostSendPending); campRebuild(); }
+ if(DB.dm.camp){ hostStart(DB.dm.camp); campDMReady=true; hostConns.forEach(h=>{ if(h.conn.open) try{ h.conn.send({t:"ping",name:DB.dm.campName||DB.dm.camp}); }catch(e){} }); if(typeof encBroadcast==="function") encBroadcast(true); Object.keys(DB.dm.copies||{}).forEach(hostSendPending); campRebuild(); }
  const codes=[...new Set(DB.chars.filter(c=>c.camp).map(c=>c.camp.code))];
  codes.forEach(code=>{ const k=pconn[code];
   if(k&&k.conn&&k.conn.open&&Date.now()-(k.heard||0)>12000){ try{ k.conn.close(); }catch(e){} k.state="closed"; k.since=0; }
@@ -216,14 +239,14 @@ function campCard(){
  if(!campOK()) return h+'<p class="sm mut" style="margin:6px 0 0">Live play couldn\'t load. Check your internet connection and reload.</p></div>';
  if(DB.dm.camp||DB.chars.some(c=>c.camp)) h+='<p class="sm mut" id="cpSync" style="margin:4px 0 8px">'+campSyncText()+'</p>';
  if(DB.dm.camp){ const on=Object.values(REMOTE).filter(r=>!r.away).length, all=Object.keys(REMOTE).length;
-  h+='<div class="rsrc"><span class="sp"><b>You\'re hosting '+esc(DB.dm.campName||"")+'</b><small>'+(hostState==="open"?on+' of '+all+' player'+(all===1?'':'s')+' connected. Add them to the encounter with Add party.':esc(HOST_TXT[hostState]||""))+'</small></span><span class="camp-code">'+esc(DB.dm.camp)+'</span></div>';
-  h+='<p class="sm mut" style="margin:6px 0 0">Keep the Ledger open while you play: players stay connected only while your app is open.</p>';
-  h+='<div class="acts"><button class="btn sm" id="cpCopy">Copy code</button><button class="btn sm red" id="cpStop">Stop hosting</button></div>';
+  h+='<div class="rsrc"><span class="sp"><b>You\'re hosting '+esc(DB.dm.campName||"")+'</b><small>'+(hostReady()?on+' of '+all+' player'+(all===1?'':'s')+' connected. Add them to the encounter with Add party.':esc(HOST_TXT[hostState]||""))+'</small></span><span class="camp-code">'+esc(DB.dm.camp)+'</span></div>';
+  h+='<p class="sm mut" style="margin:6px 0 0">Keep the Ledger open while you play: players stay connected only while your app is open.</p><p class="sm" style="margin:6px 0 0">'+(hostState==="open"?'<b class="good">Direct connections ready</b>':'Direct connections: '+(hostState==="connecting"?'connecting\u2026':'not available'))+' \u00b7 '+(relayUp()?'<b class="good">backup route ready</b>':'backup route: '+(relayOK()?'connecting\u2026':'not available'))+'</p>';
+  h+='<div class="acts"><button class="btn sm pri" id="cpLink">Copy invite link</button><button class="btn sm" id="cpCopy">Copy code</button><button class="btn sm red" id="cpStop">Stop hosting</button></div>';
  } else h+='<p class="sm mut" style="margin:6px 0 8px">Run a game: host a campaign and give your players its code. Play in one: join with your DM\'s code. Phones connect directly; no accounts needed.</p><div class="acts"><button class="btn sm pri" id="cpStart">Host a campaign</button>'+(DB.dm.oldCamp?'<button class="btn sm" id="cpResume">Host '+esc(DB.dm.oldName||DB.dm.oldCamp)+' again</button>':'')+'</div>';
  const mine=DB.chars.filter(c=>c.camp);
  h+='<h3 style="margin:10px 0 6px">Your characters in campaigns</h3>';
- h+=mine.map(c=>{ const k=pconn[c.camp.code]; const st=k?(PLAYER_TXT[k.state]||""):PLAYER_TXT.connecting; return '<div class="rsrc"><span class="sp"><b>'+esc(c.name)+'</b><small>In '+esc(c.camp.name)+' ('+esc(c.camp.code)+') \u00b7 '+esc(st)+'</small></span><button class="btn sm" data-cpl="'+c.id+'">Leave</button></div>'; }).join("")||'<p class="sm mut">None yet.</p>';
- h+='<div class="acts"><button class="btn sm" id="cpJoin"'+(DB.chars.length?'':' disabled')+'>Join a campaign</button></div>';
+ h+=mine.map(c=>{ const k=pconn[c.camp.code]; const st=k?(PLAYER_TXT[k.state]||""):PLAYER_TXT.connecting; return '<div class="rsrc"><span class="sp"><b>'+esc(c.name)+'</b><small>In '+esc(c.camp.name)+' ('+esc(c.camp.code)+') \u00b7 '+esc(st)+(k&&k.state==="open"&&k.relay?' (backup route)':'')+'</small></span><button class="btn sm" data-cpl="'+c.id+'">Leave</button></div>'; }).join("")||'<p class="sm mut">None yet.</p>';
+ h+='<div class="acts"><button class="btn sm" id="cpJoin">Join a campaign</button></div>';
  return h+'</div>';
 }
 function bindCampCard(){
@@ -231,14 +254,23 @@ function bindCampCard(){
  if($("cpStart")) $("cpStart").onclick=()=>{ openSheet('<h2>Host a campaign</h2><label class="fld"><span>Campaign name</span><input class="in" id="cpN" maxlength="60" placeholder="Curse of the Coldfin"></label><p class="sm mut">You get a short code. Players type it under Join a campaign and pick a character. While your app is open, it keeps a live copy of each one and can send them damage, healing, temp HP and conditions, including from monster attacks.</p><div class="grid g2"><button class="btn" id="cpNo">Cancel</button><button class="btn pri" id="cpGo">Host</button></div>'); $("cpNo").onclick=closeSheet; $("cpGo").onclick=()=>campCreate($("cpN").value); };
  if($("cpResume")) $("cpResume").onclick=campResume;
  if($("cpStop")) $("cpStop").onclick=campStop;
+ if($("cpLink")) $("cpLink").onclick=()=>{ const t=inviteLink(DB.dm.camp); try{ navigator.clipboard.writeText(t).then(()=>toast("Invite link copied. Open it on the other device.",false),()=>toast(t,false)); }catch(e){ toast(t,false); } };
  if($("cpCopy")) $("cpCopy").onclick=()=>{ const t=DB.dm.camp; try{ navigator.clipboard.writeText(t).then(()=>toast("Copied "+t,false),()=>toast("The code is "+t,false)); }catch(e){ toast("The code is "+t,false); } };
  document.querySelectorAll("[data-cpl]").forEach(b=>b.onclick=()=>{ const c=DB.chars.find(x=>x.id===b.dataset.cpl); confirmSheet("Leave "+c.camp.name+"?",esc(c.name)+" stops connecting to the DM. Nothing on the sheet changes.","Leave",()=>campLeave(c.id),true); });
- if($("cpJoin")) $("cpJoin").onclick=()=>{ let pick=(S&&!S.camp?S.id:(DB.chars.find(c=>!c.camp)||DB.chars[0]).id);
-  const draw=()=>{ const code=($("cjCode")||{}).value||""; openSheet('<h2>Join a campaign</h2><label class="fld"><span>Code from your DM</span><input class="in" id="cjCode" maxlength="8" autocapitalize="characters" placeholder="K7QX2M" value="'+esc(code)+'" style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label><h3 style="margin:8px 0 6px">Which character?</h3>'+DB.chars.map(c=>'<button class="pick'+(c.id===pick?' on':'')+'" data-cjc="'+c.id+'"><span class="av" style="width:40px;height:40px">'+avatarHTML(c)+'</span><span class="sp"><b>'+esc(c.name)+'</b><small>'+esc(charLine(c))+(c.camp?' \u00b7 in '+esc(c.camp.name):'')+'</small></span><span class="q">'+(c.id===pick?'\u2713':'')+'</span></button>').join("")+'<p class="sm mut">The DM\'s app has to be open. Yours sends a live copy of this character to the DM every 5 seconds. The DM can send it damage, healing, temp HP and conditions, which your app applies, with a message each time. The DM can\'t change anything else.</p><div class="grid g2"><button class="btn" id="cjNo">Cancel</button><button class="btn pri" id="cjGo">Join</button></div>');
+ if($("cpJoin")) $("cpJoin").onclick=()=>openJoin("");
+}
+function openJoin(preset){
+ if(!campOK()) return toast("Live play couldn't load. Check your internet connection.",false);
+ if(!DB.chars.length){ // nothing on this device to bring: characters are saved per device
+  openSheet('<h2>Join a campaign</h2><p class="sm">You need a character on this device first. Characters are saved on each device separately, so one you made on your computer isn\'t here yet.</p><button class="pick" id="ojR"><span class="sp"><b>Bring one from another device</b><small>There: Build, Import &amp; backup, Copy. Here: paste it.</small></span></button><button class="pick" id="ojA"><span class="sp"><b>Roll a random character</b><small>Quickest way to try it out</small></span></button><button class="pick" id="ojN"><span class="sp"><b>Make a character</b><small>Step by step in Build</small></span></button>'+(preset?'<p class="sm mut">Then come back to the DM tab and tap Join a campaign. The code is <b>'+esc(preset)+'</b>.</p>':''));
+  if(preset) joinCode=preset; $("ojR").onclick=openRestore; $("ojA").onclick=()=>openRandom(false); $("ojN").onclick=newCharFlow; return; }
+ preset=preset||joinCode;
+ let pick=(S&&!S.camp?S.id:(DB.chars.find(c=>!c.camp)||DB.chars[0]).id);
+  const draw=()=>{ const code=$("cjCode")?$("cjCode").value:preset||""; openSheet('<h2>Join a campaign</h2><label class="fld"><span>Code from your DM</span><input class="in" id="cjCode" maxlength="8" autocapitalize="characters" placeholder="K7QX2M" value="'+esc(code)+'" style="text-transform:uppercase;letter-spacing:.15em;font-weight:800"></label><h3 style="margin:8px 0 6px">Which character?</h3>'+DB.chars.map(c=>'<button class="pick'+(c.id===pick?' on':'')+'" data-cjc="'+c.id+'"><span class="av" style="width:40px;height:40px">'+avatarHTML(c)+'</span><span class="sp"><b>'+esc(c.name)+'</b><small>'+esc(charLine(c))+(c.camp?' \u00b7 in '+esc(c.camp.name):'')+'</small></span><span class="q">'+(c.id===pick?'\u2713':'')+'</span></button>').join("")+'<p class="sm mut">The DM\'s app has to be open. Yours sends a live copy of this character to the DM every 5 seconds. The DM can send it damage, healing, temp HP and conditions, which your app applies, with a message each time. The DM can\'t change anything else.</p><div class="grid g2"><button class="btn" id="cjNo">Cancel</button><button class="btn pri" id="cjGo">Join</button></div>');
    document.querySelectorAll("[data-cjc]").forEach(b=>b.onclick=()=>{ pick=b.dataset.cjc; draw(); });
    $("cjNo").onclick=closeSheet; $("cjGo").onclick=()=>campJoin($("cjCode").value,pick); };
-  draw(); };
-}
+  draw(); }
+let joinCode="";
 
 // ----- start -----
 (function campBoot(){ const t=setInterval(()=>{ if(!dataReady) return; clearInterval(t); campStarted=true; campRebuild(); campTick(); setInterval(campTick,CAMP_POLL); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) campTick(); }); redrawDM(); },300); })();

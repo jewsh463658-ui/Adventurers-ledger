@@ -243,6 +243,7 @@ function start(data){
  $("toastUndo").onclick=()=>{ if(toastFn){ const f=toastFn; toastFn=null; $("toast").classList.remove("on"); f(); return; } $("toast").classList.remove("on"); undoLast(); };
  $("fab").onclick=openTray; $("hpPill").onclick=openHP; $("who").onclick=openSwitcher;
  bindSheetSwipe(); bindTabSwipe();
+ const jn=location.hash.match(/^#join-([A-Za-z0-9]{4,8})$/); if(jn){ tab="dm"; const code=jn[1].toUpperCase(); history.replaceState(null,"",location.pathname); const w=setInterval(()=>{ if(!dataReady) return; clearInterval(w); openJoin(code); },200); }
  const h=location.hash.slice(1); if(TABS.some(t=>t[0]===h)) tab=h;
  go(tab); renderHeader();
  loadData(); connect();
