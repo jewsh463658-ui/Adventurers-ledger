@@ -146,5 +146,5 @@ function randomResult(c,fromDM){
  h+=fromDM?'<p class="sm mut">Added to the encounter. It\'s also in your characters list, so you can open the full sheet any time.</p>':'';
  openSheet(h);
  $("rzAgain").onclick=()=>rollRandom(fromDM,c.id);
- $("rzKeep").onclick=()=>{ RZ.name=""; closeSheet(); if(!fromDM){ go("play"); toast("Now playing "+c.name,false); } };
+ $("rzKeep").onclick=()=>{ RZ.name=""; closeSheet(); if(!fromDM&&joinCode){ go("dm"); openJoin(joinCode); } else if(!fromDM){ go("play"); toast("Now playing "+c.name,false); } };
 }

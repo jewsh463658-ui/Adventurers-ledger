@@ -60,7 +60,7 @@ function openRestore(){
  $("rsNo").onclick=closeSheet;
  $("rsYes").onclick=()=>{ try{ const v=JSON.parse($("rsTxt").value);
    if(Array.isArray(v.chars)){ const nd=mergeDB(v); confirmSheet("Replace everything?","This swaps all characters and your custom library for the backup's "+nd.chars.length+" characters.","Replace",()=>{ DB=nd; idx=null; useChar(DB.cur); persist(); renderAll(); toast("Backup restored",false); },true); return; }
-   if(v.id&&v.base){ const c=fixChar(v); c.id=uid(); DB.chars.push(c); useChar(c.id); persist(); closeSheet(); renderAll(); toast("Restored "+c.name,false); return; }
+   if(v.id&&v.base){ const c=fixChar(v); c.id=uid(); DB.chars.push(c); useChar(c.id); persist(); closeSheet(); renderAll(); toast("Restored "+c.name,false); if(joinCode){ go("dm"); openJoin(joinCode); } return; }
    throw 0; }catch(e){ toast("That text isn't a backup from this app",false); } };
 }
 
