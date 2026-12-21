@@ -194,7 +194,7 @@ function doCast(s,e,how){
   else if(cbtOn()&&ec==="r") S.cbt.used.r=1;
  },true);
  const e2=Object.assign({},e); CAST=null;
- RV={n:s.n,e:e2,lv,mm:new Set(mm),targets:mm.includes("Twinned")?2:1,atk:{},dmg:{},used:{}};
+ RV={n:s.n,e:e2,lv,mm:new Set(mm),targets:mm.includes("Twinned")?2:1,atk:{},dmg:{},used:{},tg:(typeof tableOn==="function"&&tableOn()&&S.tgt)?[S.tgt]:[],saves:null,sent:{}};
  if((s.roll||[]).length) openResolve(); else closeSheet();
 }
 
@@ -213,18 +213,21 @@ function openResolve(){
  const cs=spellCaster(RV.e), lv=RV.lv;
  let h='<div class="row"><h2 class="sp">'+esc(s.n)+'</h2><span class="tag">'+(s.l?ord(lv):'cantrip')+'</span></div>';
  if(RV.mm.size) h+='<p class="sm mut">Metamagic: '+[...RV.mm].join(", ")+'</p>';
+ const TB=typeof tableOn==="function"&&tableOn(); RV.tg=RV.tg||[]; RV.sent=RV.sent||{};
+ if(TB) h+='<p class="sm" style="margin:6px 0 0"><b>Targets</b> <span class="mut">(tap to choose; your DM\'s app checks AC, rolls saves and applies the result)</span></p>'+tblChips(RV.tg,"data-rvtg");
  const T=RV.targets;
  (s.roll||[]).forEach((q,i)=>{
   if(q.atk){ const nb=beams(s,q,lv); for(let t=0;t<T;t++) for(let b=0;b<nb;b++){ const id=i+"-"+t+"-"+b; const a=RV.atk[id];
     h+='<div class="rvt"><div class="row rvl"><span class="sp"><b>'+(T>1?'Target '+(t+1)+' \u00b7 ':'')+(nb>1?'Ray '+(b+1)+' \u00b7 ':'')+cap(q.atk)+' spell attack '+sg(cs.atk)+'</b>'+(a?' \u2192 <b>'+a.total+'</b> (d20 '+a.nat+') <b class="'+(a.res==="miss"?'bad':'good')+'">'+a.res+'</b>':'')+'</span><button class="btn sm'+(a?'':' pri')+'" data-ra="'+id+'">'+(a?'Reroll':'Roll')+'</button></div>'+
      (a&&a.res==="miss"&&myMetamagic().includes("Seeking")&&!RV.used.seek?'<div class="row rvl"><span class="sp sm">Seeking Spell: reroll the d20 for 2 sorcery points (works with another metamagic)</span><button class="btn sm" data-seek="'+id+'">Use Seeking</button></div>':'')+
      (a&&a.res===null?'<div class="row rvl"><button class="btn sm pri" data-hit="'+id+'">Hit</button><button class="btn sm" data-miss="'+id+'">Miss</button></div>':'')+'</div>'; } }
-  else if(q.save) h+='<div class="rvt"><b>'+(T>1?'Each target makes':'The target makes')+' a '+q.save+' save against DC '+cs.dc+'</b>'+(q.half?'<p class="sm mut" style="margin:2px 0 0">Half damage on a success.</p>':'')+(RV.mm.has("Careful")?'<p class="sm good" style="margin:2px 0 0">Careful: up to '+Math.max(1,D().m.CHA)+' creatures you choose succeed automatically.</p>':'')+(RV.mm.has("Heightened")?'<p class="sm good" style="margin:2px 0 0">Heightened: one target has disadvantage on its first save.</p>':'')+'</div>';
+  else if(q.save) h+='<div class="rvt"><b>'+(T>1?'Each target makes':'The target makes')+' a '+q.save+' save against DC '+cs.dc+'</b>'+(TB&&RV.tg.length?(RV.saves?'<p class="sm" style="margin:4px 0 0">'+RV.saves.map(x=>esc(x.n)+': <b class="'+(x.ok?'':'bad')+'">'+(x.ok?'saved':'failed')+'</b> ('+x.roll+')').join(" \u00b7 ")+'</p>':'<div class="row rvl"><button class="btn sm pri" data-rvsave="'+esc(q.save)+'">Your DM rolls their saves</button></div>'):'')+(q.half?'<p class="sm mut" style="margin:2px 0 0">Half damage on a success.</p>':'')+(RV.mm.has("Careful")?'<p class="sm good" style="margin:2px 0 0">Careful: up to '+Math.max(1,D().m.CHA)+' creatures you choose succeed automatically.</p>':'')+(RV.mm.has("Heightened")?'<p class="sm good" style="margin:2px 0 0">Heightened: one target has disadvantage on its first save.</p>':'')+'</div>';
   else if(q.dmg||q.heal||q.temp){ const key=q.dmg?"dmg":q.heal?"heal":"temp"; const sc=scaleDice(s,q,lv,key); const n=q.count?beams(s,q,lv):1; const r=RV.dmg[i];
    const txt=sc.groups.map(g=>g.n+"d"+g.s).join("+")+((sc.flat+(q.mod?D().m[cs.ab]:0))?sg(sc.flat+(q.mod?D().m[cs.ab]:0)):"");
    const anyCrit=Object.values(RV.atk).some(a=>a.res==="crit");
    h+='<div class="rvt"><div class="row rvl"><span class="sp"><b>'+esc(q.label||(key==="dmg"?cap(q.type||"")+" damage":key==="heal"?"Healing":"Temporary HP"))+'</b> '+esc(txt)+(n>1?' \u00d7'+n:'')+(r!=null?' \u2192 <b>'+r.total+'</b>':'')+'</span>'+(key==="dmg"&&anyCrit?'<button class="btn sm" data-rd="'+i+'" data-crit="1">Crit</button>':'')+'<button class="btn sm'+(r!=null?'':' pri')+'" data-rd="'+i+'">'+(r!=null?'Reroll':'Roll')+'</button></div>'+
     (r!=null&&key==="dmg"&&myMetamagic().includes("Empowered")&&!RV.used.emp?'<div class="row rvl"><span class="sp sm">Empowered Spell: reroll up to '+Math.max(1,D().m.CHA)+' damage dice (the lowest) for 1 sorcery point</span><button class="btn sm" data-emp="'+i+'">Use Empowered</button></div>':'')+
+    (r!=null&&TB&&RV.tg.length&&key!=="temp"?'<div class="row rvl">'+(RV.sent[i]?'<span class="sm good"><b>'+esc(RV.sent[i])+'</b></span>':'<button class="btn sm pri" data-rvsend="'+i+'">'+(key==="heal"?'Heal '+esc(RV.tg.map(tblName).join(", "))+' by '+r.total:'Send damage to '+esc(RV.tg.map(tblName).join(", ")))+'</button>')+'</div>':'')+
     (r!=null&&key==="heal"?'<div class="row rvl"><button class="btn sm" data-me="'+r.total+'">Heal myself by '+r.total+'</button></div>':'')+(r!=null&&key==="temp"?'<div class="row rvl"><button class="btn sm" data-tmp="'+r.total+'">Give myself '+r.total+' temp HP</button></div>':'')+'</div>'; }
  });
  h+='<div class="acts"><button class="btn pri" id="rvDone" style="margin-left:auto">Done</button></div>';
@@ -238,11 +241,16 @@ function openResolve(){
  document.querySelectorAll("[data-me]").forEach(b=>b.onclick=()=>{ heal(+b.dataset.me,s.n+": healed "+b.dataset.me); });
  document.querySelectorAll("[data-tmp]").forEach(b=>b.onclick=()=>{ const v=+b.dataset.tmp; act("Temporary HP "+Math.max(v,S.temp),()=>S.temp=Math.max(S.temp,v)); });
  $("rvDone").onclick=()=>{ RV=null; closeSheet(); };
+ document.querySelectorAll("[data-rvtg]").forEach(b=>b.onclick=()=>{ const id=b.dataset.rvtg, j=RV.tg.indexOf(id); if(j>=0) RV.tg.splice(j,1); else RV.tg.push(id); S.tgt=RV.tg[0]||null; RV.saves=null; reopen(openResolve); });
+ document.querySelectorAll("[data-rvsave]").forEach(b=>b.onclick=()=>{ const me=RV; tableAsk("save",{targets:RV.tg,ab:b.dataset.rvsave,dc:spellCaster(RV.e).dc,label:s.n},x=>{ me.saves=x.results||[]; if(RV===me) reopen(openResolve); }); });
+ document.querySelectorAll("[data-rvsend]").forEach(b=>b.onclick=()=>rvSend(+b.dataset.rvsend));
 }
 function rvAttack(id,force){
  const s=SPELL(RV.n), cs=spellCaster(RV.e);
+ const TB=typeof tableOn==="function"&&tableOn(); const tgt=TB?(RV.tg[+id.split("-")[1]]||RV.tg[0]):null;
  roll({label:s.n+" spell attack",d20:true,kind:"atk",mods:[{l:"Spell attack",v:cs.atk}],ac:S.tAC,force,
-  onDone:r=>{ RV.atk[id]={total:r.total,nat:r.nat,res:r.crit?"crit":r.fumble?"miss":S.tAC!=null?(r.total>=S.tAC?"hit":"miss"):null}; },
+  onDone:r=>{ if(tgt){ const me=RV; RV.atk[id]={total:r.total,nat:r.nat,res:r.fumble?"miss":null,tgt}; if(!r.fumble) tableAsk("atk",{target:tgt,total:r.total,nat:r.nat,crit:!!r.crit,label:s.n},x=>{ if(me.atk[id]) me.atk[id].res=x.res; if(RV===me) tblShowWhenRolled(openResolve); toast((x.res==="miss"?"Miss: ":x.res==="crit"?"Critical hit on ":"Hit on ")+(x.tn||"the target"),false); }); return; }
+   RV.atk[id]={total:r.total,nat:r.nat,res:r.crit?"crit":r.fumble?"miss":S.tAC!=null?(r.total>=S.tAC?"hit":"miss"):null}; },
   after:[{l:"Back to the spell",pri:1,fn:openResolve}]});
 }
 function rvDamage(i,crit,force){
@@ -254,6 +262,19 @@ function rvDamage(i,crit,force){
  roll({label:(crit?"Critical ":"")+s.n+" "+(key==="dmg"?"damage":key==="heal"?"healing":"temp HP"),groups,mods:flat?[{l:q.mod?"Spellcasting mod":"Bonus",v:flat}]:[],crit,heal:key!=="dmg",force,
   onDone:r=>{ RV.dmg[i]={total:r.total,dice:r.dice.map(x=>({s:x.s,v:x.v})),flat}; },
   after:[{l:"Back to the spell",pri:1,fn:openResolve}]});
+}
+// table combat: send a rolled damage or healing result to the DM's app for the chosen targets
+function rvSend(i){
+ const s=SPELL(RV.n), q=s.roll[i], r=RV.dmg[i]; if(!r||!RV.tg.length) return;
+ const heal=!!q.heal, atks=Object.entries(RV.atk), save=(s.roll||[]).find(x=>x.save);
+ let hits=[];
+ if(heal) hits=RV.tg.map(id=>({target:id,amt:r.total,heal:true}));
+ else if(atks.length){ const n=atks.length, by={}; atks.forEach(([k,a])=>{ if(a.res==="hit"||a.res==="crit"){ const t=a.tgt||RV.tg[0]; by[t]=(by[t]||0)+1; } }); hits=Object.entries(by).map(([t,c])=>({target:t,amt:Math.round(r.total*c/n)})); if(!hits.length) return toast("Nothing hit, so there's no damage to send",false); if(atks.some(([k,a])=>a.res==null)) return toast("Wait for your DM to call every attack first",false); }
+ else if(save){ if(!RV.saves) return toast("Have your DM roll their saves first",false); hits=RV.saves.map(x=>({target:x.id,amt:x.ok?(save.half?Math.floor(r.total/2):0):r.total})).filter(h=>h.amt>0); if(!hits.length){ RV.sent[i]="Everyone saved: no damage"; return reopen(openResolve); } }
+ else hits=RV.tg.map(id=>({target:id,amt:r.total}));
+ const me=RV; RV.sent[i]="Sending\u2026";
+ tableAsk("dmg",{hits,label:s.n,type:heal?"":q.type||""},x=>{ me.sent[i]=(heal?"Healed ":"Sent: ")+hits.map(h=>tblName(h.target)+" "+h.amt).join(", "); if(RV===me) reopen(openResolve); });
+ reopen(openResolve);
 }
 function rvEmpower(i,force){
  const sp=findRes("sorcery-points"); if(!sp||resLeft(sp)<1) return toast("Not enough sorcery points",false);

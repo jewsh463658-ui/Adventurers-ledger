@@ -311,6 +311,9 @@ textarea.in{min-height:80px;font-size:15px}
 .meit{border:1px dashed var(--line);border-radius:12px;padding:8px;margin:8px 0}
 .camp-code{font:800 20px/1 "Alegreya Sans";letter-spacing:.14em;padding:8px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
 /* DM tab */
+.dmrow.tgt{box-shadow:0 0 0 2px var(--ember);background:color-mix(in srgb,var(--ember) 10%,var(--card2))}
+.card.enc{border-color:color-mix(in srgb,var(--ember) 50%,var(--line))}
+
 .dmrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 10px 10px 8px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--ember);background:var(--card2);margin-bottom:6px}
 .dmrow.s-party{border-left-color:var(--ice)}.dmrow.s-ally{border-left-color:var(--good)}.dmrow.s-neutral{border-left-color:var(--gold)}
 .dmrow.on{box-shadow:0 0 0 2px var(--ice);background:color-mix(in srgb,var(--ice) 12%,var(--card2))}
@@ -360,6 +363,8 @@ textarea.in{min-height:80px;font-size:15px}
 <script src="monsters.js"></script>
 <script src="lib/peerjs.min.js"></script>
 <script src="campaign-p2p.js"></script>
+<script src="table.js"></script>
+<script src="fx.js"></script>
 <script>if("serviceWorker" in navigator&&location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
 <script src="tabs.js"></script>
 </body>

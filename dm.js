@@ -31,7 +31,7 @@ function dmAct(msg,fn){
  const snap={dm:JSON.stringify({list:DB.dm.list,round:DB.dm.round,cur:DB.dm.cur}),hp:JSON.stringify(DB.chars.map(c=>[c.id,c.hp,c.temp,c.conds,c.death]))};
  fn(); snap.remote=dmTouched; dmTouched=null;
  dmUndo.push(snap); if(dmUndo.length>30) dmUndo.shift();
- persist(); renderAll();
+ persist(); renderAll(); if(typeof encBroadcast==="function") encBroadcast();
  if(msg) toast(msg,dmUndoLast);
 }
 function dmUndoLast(){
@@ -39,7 +39,7 @@ function dmUndoLast(){
  Object.assign(DB.dm,JSON.parse(p.dm));
  JSON.parse(p.hp).forEach(([id,hp,temp,conds,death])=>{ const c=DB.chars.find(x=>x.id===id); if(c&&(c.hp!==hp||c.temp!==temp||JSON.stringify(c.conds)!==JSON.stringify(conds))){ c.hp=hp; c.temp=temp; c.conds=conds; c.death=death; c.savedAt=Date.now(); } });
  (p.remote||[]).forEach(([rc,inv])=>campSend(rc,inv,"The DM undid their last change"));
- _D=null; persist(); renderAll(); toast("Undone",false);
+ _D=null; persist(); renderAll(); if(typeof encBroadcast==="function") encBroadcast(); toast("Undone",false);
 }
 function touchChar(c){ c.savedAt=Date.now(); if(S&&S.id===c.id) _D=null; }
 // change an entry's hp/temp/conditions, whatever its kind. fn(o) edits {hp,temp,conds,death}
@@ -65,7 +65,10 @@ function renderDM(){
  let h='<div class="card"><div class="row"><h2 class="sp">Encounter</h2>'+(dm.round?'<span class="tag">Round '+dm.round+'</span>':'')+'</div>';
  if(!ord.length) h+='<p class="sm mut" style="margin:8px 0 0">Track your party, other players and monsters in one list: hit points, AC, conditions and turn order. Add your party, then add monsters from the list below.</p>';
  else {
-  h+='<div class="acts" style="margin:10px 0 6px"><button class="btn sm pri" id="dmInit">Roll initiative</button><button class="btn sm" id="dmNext"'+(dm.round?'':' disabled')+'>Next turn</button><button class="btn sm" id="dmEnd"'+(dm.round?'':' disabled')+'>End fight</button></div>';
+  if(!dm.fight) h+='<div class="acts" style="margin:10px 0 6px"><button class="btn sm pri" id="dmFight">Start combat</button></div>';
+  else { const wait=ord.filter(x=>x.e.rc&&x.e.init==null).map(x=>x.v.n.split(" ")[0]);
+   h+='<div class="acts" style="margin:10px 0 6px"><button class="btn sm pri" id="dmNext">'+(dm.round?'Next turn':'Begin round 1')+'</button><button class="btn sm" id="dmLock">'+(dm.lock?'Unlock players':'Lock players')+'</button><button class="btn sm" id="dmInit">Reroll initiative</button><button class="btn sm red" id="dmEnd">End combat</button></div>';
+   h+='<p class="sm mut" style="margin:0 0 8px">'+(dm.lock?'Players\' apps are locked to combat. ':'')+(wait.length?'Waiting on initiative from '+esc(wait.join(", "))+'.':'Everyone has initiative.')+'</p>'; }
   h+=ord.map(({e,v})=>{ const on=dm.cur===e.id, down=v.hp<=0, pct=Math.max(0,Math.min(100,v.max?v.hp/v.max*100:0));
    return '<button class="dmrow'+(on?' on':'')+(down?' down':'')+' s-'+esc(e.side||"foe")+'" data-dme="'+e.id+'"><span class="ini">'+(e.init??'\u2013')+'</span><span class="sp"><b>'+esc(v.n)+(v.kind==="remote"?' <span class="tag">Player</span>':'')+(on?' <span class="tag">Turn</span>':'')+'</b><small>AC '+esc(String(v.ac))+(v.pp!=null?' \u00b7 PP '+v.pp:'')+(v.conds.length?' \u00b7 <span class="ctr">'+esc(v.conds.join(", "))+'</span>':'')+(v.line?' \u00b7 '+esc(v.line):'')+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp"><b>'+v.hp+(v.temp?'<em>+'+v.temp+'</em>':'')+'</b><small>of '+v.max+'</small></span></button>'; }).join("");
  }
@@ -77,7 +80,9 @@ function renderDM(){
  document.querySelectorAll("[data-dme]").forEach(b=>b.onclick=()=>openDMEntry(b.dataset.dme));
  if($("dmInit")) $("dmInit").onclick=openDMInit;
  if($("dmNext")) $("dmNext").onclick=dmNextTurn;
- if($("dmEnd")) $("dmEnd").onclick=()=>dmAct("Fight over",()=>{ DB.dm.round=0; DB.dm.cur=null; DB.dm.list.forEach(e=>e.init=null); });
+ if($("dmEnd")) $("dmEnd").onclick=()=>confirmSheet("End combat?","Clears initiative and the round"+(DB.dm.lock?", and unlocks players' apps":"")+". Hit points and conditions stay.","End combat",dmEndFight);
+ if($("dmFight")) $("dmFight").onclick=openDMFight;
+ if($("dmLock")) $("dmLock").onclick=dmToggleLock;
  $("dmParty").onclick=openDMParty;
  $("dmNpc").onclick=()=>openDMNpc(null);
  $("dmRand").onclick=()=>openRandom(true);

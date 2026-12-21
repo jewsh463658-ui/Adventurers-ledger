@@ -366,6 +366,7 @@ function showRoll(r){
  $("done").onclick=closeSheet;
  const dies=[...document.querySelectorAll("#stage .die")];
  const finish=()=>{
+  if(!$("brk")) return;
   dies.forEach((el,i)=>{ el.classList.remove("tumble"); el.querySelector("b").textContent=r.dice[i].v; });
   countUp($("tot"),r.total);
   let b=o.d20?(r.adv?(r.adv>0?"Advantage: ":"Disadvantage: "):"")+"d20 <b>"+r.nat+"</b>"+(r.relFrom?' (rolled '+r.relFrom+', Reliable Talent makes it 10)':''):(r.dice.length?"<b>"+r.dice.map(d=>(d.neg?"\u2212":"")+d.v).join(" + ")+"</b>":"");
@@ -460,7 +461,7 @@ const TABS=[["play","Play",'<path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 1
  ["hero","Hero",'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'],
  ["dm","DM",'<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>']];
 let tab="play";
-function go(t,dir){ tab=t; document.querySelectorAll(".view").forEach(v=>{ const on=v.id==="v-"+t; v.classList.toggle("on",on); v.classList.remove("fromL","fromR"); if(on&&dir){ void v.offsetWidth; v.classList.add(dir>0?"fromR":"fromL"); } }); $("nav").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.t===t)); scrollTo(0,0); renderTab(); }
+function go(t,dir){ if(typeof tableAllowTab==="function"&&!tableAllowTab(t)){ toast("Your DM has locked your app to combat",false); return; } tab=t; document.querySelectorAll(".view").forEach(v=>{ const on=v.id==="v-"+t; v.classList.toggle("on",on); v.classList.remove("fromL","fromR"); if(on&&dir){ void v.offsetWidth; v.classList.add(dir>0?"fromR":"fromL"); } }); $("nav").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.t===t)); scrollTo(0,0); renderTab(); }
 function bindTabSwipe(){
  let sx=0,sy=0,st=0,track=false;
  const blocked=el=>el.closest('input,select,textarea,.lvbar,.gal,.seg,.lvpick,.tray,.counter,nav,.step,.scroll');

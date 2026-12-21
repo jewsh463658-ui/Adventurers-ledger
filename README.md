@@ -10,6 +10,8 @@ A phone app for D&D 5e (2014 rules): build characters, play them at the table, r
 - **DM tab:** an encounter tracker for your party, other players and monsters, with initiative order, HP, AC and conditions.
 - **Monsters:** 334 stat blocks from the free 5e rules (SRD 5.1), plus monsters you make yourself. Roll their attacks against AC, and their breath weapons and other saving-throw actions against several targets at once.
 - **Play online:** the DM hosts a campaign and gets a 6-letter code. Players join with the code and pick a character.
+- **Table combat:** the DM taps **Start combat**. Every player sees the encounter (turn order, whose turn, health) and gets asked for initiative. Players tap a creature to target it, then attack or cast: the DM's app checks the roll against the target's AC (players never see monster AC), rolls monsters' saving throws, and applies the damage to its encounter. The DM moves turns and rounds, and can lock players' apps to combat (no building, gear, rests or switching characters) until combat ends.
+- **Big moments:** full-screen animations when combat starts and ends, and for death saves (success, failure, natural 1, natural 20, stable, fallen).
 
 ## How playing online works
 

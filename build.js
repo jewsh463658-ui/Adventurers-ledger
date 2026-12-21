@@ -1,6 +1,7 @@
 "use strict";
 // ================= Characters: switch, add, copy, delete =================
 function openSwitcher(){
+ if(typeof tableLocked==="function"&&tableLocked()) return toast("You can't switch characters while your DM has you locked in combat",false);
  const n=DB.chars.length;
  let h='<div class="row"><h2 class="sp">Characters'+(n?' \u00b7 '+n:'')+'</h2><button class="btn sm pri" id="swNew">Add</button></div><p class="sm mut" style="margin:4px 0 8px">Tap a character to play it. Edit, copy or delete it with the buttons beside it.</p>';
  h+=DB.chars.map((c,i)=>'<div class="pick'+(S&&c.id===S.id?' on':'')+'" style="flex-wrap:wrap"><button class="row sp" data-ch="'+c.id+'" style="text-align:left;flex-wrap:nowrap" aria-label="Play '+esc(c.name)+'"><span class="av" style="width:42px;height:42px">'+avatarHTML(c)+'</span><span class="sp"><b>'+esc(c.name)+(S&&c.id===S.id?' <span class="tag">Playing</span>':'')+'</b><small>'+esc(charLine(c))+'</small></span></button><span class="row" style="gap:6px;margin-left:auto"><button class="btn sm" data-ce="'+i+'">Edit</button><button class="btn sm" data-cc="'+i+'">Copy</button><button class="btn sm red" data-cd="'+i+'">Delete</button></span></div>').join("")||'<p class="mut empty">No characters yet. Add one to start.</p>';

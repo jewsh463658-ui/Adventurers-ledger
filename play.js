@@ -80,7 +80,7 @@ function deathSave(){
   if(r.nat===20){ S.hp=1; S.death={s:0,f:0}; S.conds=S.conds.filter(c=>c!=="Unconscious"); }
   else if(r.nat===1) S.death.f=Math.min(3,S.death.f+2);
   else if(r.nat>=10) S.death.s=Math.min(3,S.death.s+1); else S.death.f=Math.min(3,S.death.f+1);
-  persist(); renderAll(); },
+  persist(); renderAll(); if(typeof fxDeathSave==="function"){ const nat=r.nat, dd=Object.assign({},S.death); setTimeout(()=>fxDeathSave(nat,dd),900); } },
   note:r=>r.nat===20?"Natural 20: you regain 1 hit point and wake up.":r.nat===1?"Natural 1 counts as two failures.":S.death.s>=3?"Three successes: you're stable.":S.death.f>=3?"Three failures: your character dies.":""});
 }
 
@@ -123,7 +123,7 @@ function sneakUsed(){ return cbtOn()&&!!S.cbt.sneak; }
 function attack(id,mode){
  const w=wFind(id); if(!w) return;
  mode=mode||(myTurn()?"a":"free");
- AT={id,mode,thrown:false,ally:!!(S.cbt&&S.cbt.ally),allyInc:false,adv:S.adv,res:null,atk:null,nat:null,dmg:null,sneak:null,spent:false,sneakDone:false};
+ AT={id,mode,thrown:false,ally:!!(S.cbt&&S.cbt.ally),allyInc:false,adv:S.adv,res:null,atk:null,nat:null,dmg:null,sneak:null,spent:false,sneakDone:false,tgt:(typeof tableOn==="function"&&tableOn())?S.tgt||null:null,wait:false,sent:null};
  openAtk();
 }
 function sneakEligible(){
@@ -155,7 +155,9 @@ function openAtk(){
  h+='<p class="mut sm" style="margin:4px 0 10px">'+sg(st.hit)+' to hit'+(st.arch?' (Archery +'+st.arch+')':'')+' \u00b7 '+dmgText(st)+' '+esc(w.type)+(st.raging?' (rage included)':'')+(w.range?' \u00b7 '+esc(w.range)+' ft':'')+' \u00b7 crits on '+(d.critOn<20?d.critOn+'\u201320':'20')+'</p>';
  if(w.item&&w.item.ammo!=null&&w.ranged) h+='<p class="sm" style="margin:-4px 0 10px">Ammunition left: <b>'+w.item.ammo+'</b></p>';
  h+='<div class="row" style="margin-bottom:8px"><span class="sp sm"><b>Roll with</b></span><div class="seg" id="atAdv"><button data-v="-1" class="'+(AT.adv===-1?'on':'')+'">Dis</button><button data-v="0" class="'+(AT.adv===0?'on':'')+'">Normal</button><button data-v="1" class="'+(AT.adv===1?'on':'')+'">Adv</button></div></div>';
- h+='<div class="row" style="margin-bottom:8px"><span class="sp sm"><b>Target AC</b> <span class="mut">(optional, to call hit or miss)</span></span><div class="counter"><button class="cbtn" id="acM">\u2212</button><b style="min-width:44px">'+(S.tAC==null?'?':S.tAC)+'</b><button class="cbtn" id="acP">+</button></div></div>';
+ const TB=typeof tableOn==="function"&&tableOn();
+ if(TB) h+='<p class="sm" style="margin:0"><b>Target</b> <span class="mut">'+(AT.tgt?'(your DM\'s app calls hit or miss)':'(pick one so your DM\'s app can call hit or miss)')+'</span></p>'+tblChips(AT.tgt?[AT.tgt]:[],"data-attg");
+ else h+='<div class="row" style="margin-bottom:8px"><span class="sp sm"><b>Target AC</b> <span class="mut">(optional, to call hit or miss)</span></span><div class="counter"><button class="cbtn" id="acM">\u2212</button><b style="min-width:44px">'+(S.tAC==null?'?':S.tAC)+'</b><button class="cbtn" id="acP">+</button></div></div>';
  if(w.thrown&&!w.ranged) h+='<div class="cond" style="margin-bottom:8px"><button class="chip'+(AT.thrown?' on':'')+'" id="atThrow">Throw it'+(w.range?' ('+esc(w.range)+' ft)':'')+'</button></div>';
  const [el,why]=rogue?sneakEligible():[false,""]; const used=sneakUsed();
  if(rogue){
@@ -167,11 +169,11 @@ function openAtk(){
  if(AT.atk!=null){
   const r=AT.res;
   h+='<div class="rvt"><div class="row rvl"><span class="sp">Attack: <b>'+AT.atk+'</b> (d20 '+AT.nat+')'+(r?' \u00b7 <b class="'+(r==="miss"?'bad':'good')+'">'+(r==="crit"?'critical hit':r==="hit"?'hit':'miss')+'</b>':'')+'</span>'+
-   (r?'<button class="btn sm" id="atChange">Change</button>':'<button class="btn sm pri" id="atHit">Hit</button><button class="btn sm" id="atCrit">Crit</button><button class="btn sm" id="atMiss">Miss</button>')+'</div>';
+   (AT.wait?'<span class="sm mut">Checking with your DM\u2026</span>':r?(AT.tgt&&TB?'':'<button class="btn sm" id="atChange">Change</button>'):'<button class="btn sm pri" id="atHit">Hit</button><button class="btn sm" id="atCrit">Crit</button><button class="btn sm" id="atMiss">Miss</button>')+'</div>';
   if(r==="hit"||r==="crit"){
    const can=rogue&&el&&(!used||AT.sneakDone);
    if(rogue) h+='<div class="row rvl"><button class="chip'+(AT.sneak&&can?' on':'')+'" id="atSneak"'+(can?'':' disabled')+'>Add Sneak Attack '+(r==="crit"?2*d.sneak:d.sneak)+'d6</button></div>';
-   h+='<div class="row rvl"><span class="sp sm">'+(AT.dmg!=null?'Damage: <b>'+AT.dmg+'</b>':'Damage: '+dmgText(st)+(r==="crit"?' with the dice doubled':''))+'</span><button class="btn sm'+(AT.dmg==null?' pri':'')+'" id="atDmg">'+(AT.dmg==null?'Roll damage':'Reroll')+'</button></div>';
+   h+='<div class="row rvl"><span class="sp sm">'+(AT.dmg!=null?'Damage: <b>'+AT.dmg+'</b>':'Damage: '+dmgText(st)+(r==="crit"?' with the dice doubled':''))+(AT.sent?' \u00b7 <b class="good">'+esc(AT.sent)+'</b>':'')+'</span>'+(AT.sent?'':'<button class="btn sm'+(AT.dmg==null?' pri':'')+'" id="atDmg">'+(AT.dmg==null?'Roll damage':'Reroll')+'</button>')+'</div>';
   }
   h+='</div>';
  }
@@ -181,8 +183,9 @@ function openAtk(){
  openSheet(h);
  const re=()=>reopen(openAtk);
  document.querySelectorAll("#atAdv button").forEach(b=>b.onclick=()=>{ AT.adv=+b.dataset.v; AT.sneak=null; re(); });
- $("acM").onclick=()=>{ S.tAC=S.tAC==null?15:Math.max(1,S.tAC-1); persist(); re(); };
- $("acP").onclick=()=>{ S.tAC=S.tAC==null?15:S.tAC+1; persist(); re(); };
+ if($("acM")) $("acM").onclick=()=>{ S.tAC=S.tAC==null?15:Math.max(1,S.tAC-1); persist(); re(); };
+ if($("acP")) $("acP").onclick=()=>{ S.tAC=S.tAC==null?15:S.tAC+1; persist(); re(); };
+ document.querySelectorAll("[data-attg]").forEach(b=>b.onclick=()=>{ if(AT.atk!=null&&AT.tgt) return toast("Already rolled against "+tblName(AT.tgt)+". Roll again for a new target.",false); AT.tgt=AT.tgt===b.dataset.attg?null:b.dataset.attg; S.tgt=AT.tgt; persist(); re(); });
  if($("atThrow")) $("atThrow").onclick=()=>{ AT.thrown=!AT.thrown; AT.sneak=null; re(); };
  if($("saAdv")) $("saAdv").onclick=()=>{ AT.adv=AT.adv===1?0:1; AT.sneak=null; re(); };
  if($("saAlly")) $("saAlly").onclick=()=>{ AT.ally=!AT.ally; if(!AT.ally) AT.allyInc=false; if(S.cbt) S.cbt.ally=AT.ally; AT.sneak=null; re(); };
@@ -203,7 +206,9 @@ function atRoll(force){
  AT.res=null; AT.dmg=null; AT.sneakDone=false;
  const adv=AT.adv;
  roll({label:w.n+(AT.thrown?" (thrown)":"")+" attack",d20:true,adv,kind:"atk",mods:[{l:"To hit",v:st.hit}],critOn:d.critOn,ac:S.tAC,force:Array.isArray(force)?force:undefined,
-  onDone:r=>{ AT.atk=r.total; AT.nat=r.nat; AT.res=r.crit?"crit":r.fumble?"miss":S.tAC!=null?(r.total>=S.tAC?"hit":"miss"):null; },
+  onDone:r=>{ AT.atk=r.total; AT.nat=r.nat; AT.sent=null;
+   if(typeof tableOn==="function"&&tableOn()&&AT.tgt){ AT.res=r.fumble?"miss":null; if(!r.fumble){ AT.wait=true; const me=AT; if(!tableAsk("atk",{target:AT.tgt,total:r.total,nat:r.nat,crit:!!r.crit,label:w.n},x=>{ me.wait=false; me.res=x.res; if(AT===me) tblShowWhenRolled(openAtk); toast((x.res==="miss"?"Miss: ":x.res==="crit"?"Critical hit on ":"Hit on ")+(x.tn||"the target"),false); })) AT.wait=false; } return; }
+   AT.res=r.crit?"crit":r.fumble?"miss":S.tAC!=null?(r.total>=S.tAC?"hit":"miss"):null; },
   after:[{l:"Roll damage",pri:1,when:()=>AT.res==="hit"||AT.res==="crit",fn:()=>atDamage()},
    {l:"It hits",pri:1,when:()=>AT.res==null,fn:()=>{ AT.res="hit"; openAtk(); }},
    {l:"It misses",when:()=>AT.res==null,fn:()=>{ AT.res="miss"; openAtk(); }},
@@ -219,7 +224,8 @@ function atDamage(force){
  const flat=(st.die?st.dm:Math.max(1,st.dm))+p.mod;
  const mods=flat?[{l:"Bonus",v:flat}]:[];
  roll({label:(crit?"Critical ":"")+w.n+" damage"+(sn?" + Sneak Attack":""),groups,mods,crit,force:Array.isArray(force)?force:undefined,
-  onDone:r=>{ AT.dmg=r.total; if(sn&&cbtOn()&&!S.cbt.sneak){ snap(); S.cbt.sneak=1; AT.sneakDone=true; persist(); renderAll(); } },
+  onDone:r=>{ AT.dmg=r.total; if(sn&&cbtOn()&&!S.cbt.sneak){ snap(); S.cbt.sneak=1; AT.sneakDone=true; persist(); renderAll(); }
+   if(typeof tableOn==="function"&&tableOn()&&AT.tgt&&!AT.sent){ const me=AT, tn=tblName(AT.tgt); if(tableAsk("dmg",{hits:[{target:AT.tgt,amt:r.total}],label:w.n,type:w.type},x=>{ const o=(x.res||[])[0]; me.sent="Sent "+r.total+" to "+tn+(o&&o.band?" ("+o.band.toLowerCase()+")":o&&o.hp!=null?" ("+o.hp+" HP left)":""); if(AT===me&&$("atDone")) openAtk(); })) me.sent="Sending "+r.total+" to "+tn+"\u2026"; } },
   after:[{l:"Back to the attack",pri:1,fn:openAtk},{l:"Done",fn:()=>{ AT=null; closeSheet(); }}]});
 }
 
@@ -271,9 +277,10 @@ function combatCard(){
  const aTxt=aUsed?'Used':!act1?'On your turn':c.atkLeft>0?c.atkLeft+' attack'+(c.atkLeft>1?'s':'')+' left':c.acts>1?(c.acts-c.used.a)+' of '+c.acts+' left':'Ready';
  const pill=(k,lbl,txt,used)=>'<button class="rsc'+(used?' used':'')+'" data-rsc="'+k+'"><b>'+lbl+'</b><small>'+txt+'</small></button>';
  const chip=(id,lbl,dis,title)=>'<button class="chip" data-cx="'+esc(id)+'"'+(dis?' disabled':'')+(title?' title="'+esc(title)+'"':'')+'>'+esc(lbl)+'</button>';
- let h='<div class="card cbt" id="combat"><div class="row"><h2 class="sp">Combat \u00b7 round '+c.round+'</h2><div class="counter"><button class="cbtn" id="rdM" aria-label="Previous round">\u2212</button><button class="cbtn" id="rdP" aria-label="Next round">+</button></div></div>';
- h+='<p class="mut sm" style="margin:2px 0 10px">'+(c.init!=null?'Initiative '+c.init+' \u00b7 ':'')+(act1?'Your turn':c.turn==="done"?'Turn ended. Start your next turn when it comes around.':'Waiting for your turn')+(c.rage?' \u00b7 <b class="warn">raging</b>':'')+'</p>';
- h+='<div class="grid g2" style="margin-bottom:10px">'+(act1?'<button class="btn pri" id="cEnd" style="grid-column:1/-1">End turn</button>':'<button class="btn pri" id="cStart">'+(c.turn==="done"?'Start next turn':'Start my turn')+'</button><button class="btn" id="cRoll">Roll initiative again</button>')+'</div>';
+ const TB=typeof tableOn==="function"&&tableOn();
+ let h='<div class="card cbt" id="combat"><div class="row"><h2 class="sp">Combat \u00b7 round '+c.round+'</h2>'+(TB?'<span class="tag">Your DM runs the turns</span>':'<div class="counter"><button class="cbtn" id="rdM" aria-label="Previous round">\u2212</button><button class="cbtn" id="rdP" aria-label="Next round">+</button></div>')+'</div>';
+ h+='<p class="mut sm" style="margin:2px 0 10px">'+(c.init!=null?'Initiative '+c.init+' \u00b7 ':'')+(act1?'Your turn':TB?'Waiting for your turn':c.turn==="done"?'Turn ended. Start your next turn when it comes around.':'Waiting for your turn')+(c.rage?' \u00b7 <b class="warn">raging</b>':'')+'</p>';
+ if(!TB) h+='<div class="grid g2" style="margin-bottom:10px">'+(act1?'<button class="btn pri" id="cEnd" style="grid-column:1/-1">End turn</button>':'<button class="btn pri" id="cStart">'+(c.turn==="done"?'Start next turn':'Start my turn')+'</button><button class="btn" id="cRoll">Roll initiative again</button>')+'</div>';
  h+='<div class="rscs">'+pill("a",c.acts>1?"Actions \u00d7"+c.acts:"Action",aTxt,aUsed)+pill("b","Bonus",c.used.b?'Used':act1?'Ready':'On your turn',c.used.b)+pill("r","Reaction",c.used.r?'Used':'Ready',c.used.r)+pill("o","Object",c.used.o?'Used':act1?'Ready':'On your turn',c.used.o)+'</div>';
  if(d.sneak) h+='<button class="cbcount" id="cSneak" style="margin-bottom:8px"><span class="cbh" style="margin:0">Sneak Attack '+d.sneak+'d6 \u00b7 once per turn</span><span class="sm">'+(c.sneak?'<b class="warn">Used this turn.</b> It comes back on the next creature\'s turn, so a reaction attack can still use it then.':'<b class="good">Ready.</b> Finesse or ranged weapon, with advantage or an ally beside the target.')+'</span></button>';
  if(c.spells.length) h+='<p class="sm mut" style="margin:0 0 8px">Spells this turn: '+c.spells.map(s=>esc(s.n)+' ('+(s.lv?ord(s.lv):'cantrip')+', '+esc(s.e==="b"?"bonus action":s.e==="r"?"reaction":"action")+')').join(", ")+'</p>';
@@ -299,19 +306,19 @@ function combatCard(){
  let F=feats.map(r=>chip("res:"+r.key,r.n+" ("+(r.inf?"\u221e":resLeft(r))+")",!r.inf&&resLeft(r)<1)).join("");
  const O=chip("obj:Draw or stow a weapon","Draw or stow a weapon",oDis)+chip("obj:Open a door or grab an item","Open a door or grab an item",oDis);
  h+=sec(c.atkLeft>0?"Action \u00b7 "+c.atkLeft+" more attack"+(c.atkLeft>1?"s":"")+" from your Attack action":"Action"+(d.attacks>1?" \u00b7 "+d.attacks+" attacks per Attack action":""),aUsed,A)+sec("Bonus action",c.used.b,B||'<span class="mut sm">Nothing listed. Bonus-action features are below.</span>')+sec("Reaction \u00b7 back at the start of your turn",c.used.r,R)+(F?sec("Features and resources",false,F):'')+sec("Free object interaction",c.used.o,O);
- h+='<div class="acts"><button class="btn sm red" id="cOff">End combat</button>'+(findRes("rage")?'<button class="btn sm" id="cRage">'+(c.rage?'Stop raging':'Raging: off')+'</button>':'')+'</div></div>';
+ h+='<div class="acts">'+(TB?'':'<button class="btn sm red" id="cOff">End combat</button>')+(findRes("rage")?'<button class="btn sm" id="cRage">'+(c.rage?'Stop raging':'Raging: off')+'</button>':'')+'</div></div>';
  return h;
 }
 function bindCombat(){
  const c=S.cbt; if(!c||!c.on||!$("combat")) return;
- $("rdM").onclick=()=>act("",()=>c.round=Math.max(1,c.round-1),true);
- $("rdP").onclick=()=>act("",()=>c.round++,true);
+ if($("rdM")) $("rdM").onclick=()=>act("",()=>c.round=Math.max(1,c.round-1),true);
+ if($("rdP")) $("rdP").onclick=()=>act("",()=>c.round++,true);
  if($("cStart")) $("cStart").onclick=startTurn;
  if($("cEnd")) $("cEnd").onclick=()=>act("Turn ended",()=>{ c.turn="done"; c.sneak=0; c.offhand=0; c.spells=[]; },true);
  if($("cRoll")) $("cRoll").onclick=rollInit;
  if($("cSneak")) $("cSneak").onclick=()=>{ if(c.sneak) act("Sneak Attack ready again (new creature's turn)",()=>c.sneak=0,true); };
  if($("cRage")) $("cRage").onclick=()=>act(c.rage?"Rage ended":"",()=>c.rage=false,true);
- $("cOff").onclick=()=>act("Combat over",()=>{ S.cbt=CBT0(); },true);
+ if($("cOff")) $("cOff").onclick=()=>act("Combat over",()=>{ S.cbt=CBT0(); },true);
  $("mvM").onclick=()=>{ if(cbtLeft()<5) return toast("No movement left",false); act("",()=>c.move+=5,true); };
  $("mvP").onclick=()=>act("",()=>c.move=Math.max(0,c.move-5),true);
  document.querySelectorAll("[data-rsc]").forEach(b=>b.onclick=()=>act("",()=>{ const k=b.dataset.rsc; if(k==="a"){ if(c.used.a>=c.acts&&c.atkLeft<1){ c.used.a=0; c.atkLeft=0; } else { c.used.a=c.acts; c.atkLeft=0; } } else c.used[k]=c.used[k]?0:1; },true));
@@ -338,6 +345,7 @@ function bindHitDice(back){
 function restSnap(){ const c=clone(S); c.log=null; c.restUndo=null; return c; }
 function undoRest(){ if(!S.restUndo) return; const p=S.restUndo; const log=S.log; Object.keys(S).forEach(k=>delete S[k]); Object.assign(S,p); S.log=log; S.restUndo=null; persist(); renderAll(); toast("Rest undone: everything is back as it was",false); }
 function openShortRest(){
+ if(typeof tableLocked==="function"&&tableLocked()) return toast("No resting while your DM has you locked in combat",false);
  const d=D();
  const back=d.res.filter(r=>r.rest==="short"&&!r.item&&(S.used[r.key]||0)>0).map(r=>r.n);
  if(d.pact&&S.pactUsed) back.push("Pact Magic slots");
@@ -351,6 +359,7 @@ function openShortRest(){
  $("srYes").onclick=()=>{ const pre=restSnap(); act("Short rest taken",()=>{ D().res.forEach(r=>{ if(r.rest==="short"&&!r.item) S.used[r.key]=0; }); S.pactUsed=0; if(S.cbt) S.cbt=CBT0(); S.restUndo=pre; },true); toast("Short rest taken",undoRest); const r2=slotRecRes()[0]; if(r2&&slotRecSpent().length) openSlotRecovery(r2,true); else closeSheet(); };
 }
 function openLongRest(){
+ if(typeof tableLocked==="function"&&tableLocked()) return toast("No resting while your DM has you locked in combat",false);
  const d=D();
  let h='<h2>Long rest</h2><p class="sm">Eight hours. You regain all hit points, every spell slot and every resource, and half your total Hit Dice (at least one).</p>';
  h+='<div class="cond"><button class="chip on" id="lrFood">Had food and drink (removes one exhaustion level)</button></div>';
@@ -432,13 +441,15 @@ function renderPlay(){
   h+='<div class="card" style="border-color:var(--ember)"><div class="row"><h2 class="sp" style="color:var(--ember)">'+(S.death.f>=3?'Dead':S.death.s>=3?'Stable at 0 HP':'Down and dying')+'</h2><button class="btn sm red" id="dsRoll"'+(S.death.f>=3||S.death.s>=3?' disabled':'')+'>Roll death save</button></div>';
   h+='<div class="row" style="margin-top:8px"><span>Successes</span>'+[0,1,2].map(i=>'<span class="pip'+(i<S.death.s?' full':'')+'" style="width:24px;height:24px"></span>').join("")+'<span class="sp"></span><span>Failures</span>'+[0,1,2].map(i=>'<span class="pip'+(i<S.death.f?' full':'')+'" style="width:24px;height:24px;border-color:var(--ember);'+(i<S.death.f?'background:var(--ember)':'')+'"></span>').join("")+'</div></div>';
  }
+ const TB=typeof tableOn==="function"&&tableOn();
+ if(TB) h+=encCard();
  h+='<div class="grid g3 g3w" style="margin-bottom:12px">'+
   '<button class="stat" id="stAC"><b>'+d.ac+'</b><small>Armor class</small></button>'+
   '<button class="stat" id="stInit"><b>'+sg(d.init)+'</b><small>Initiative</small></button>'+
   '<div class="stat"><b>'+d.speed+'</b><small>Speed (ft)</small></div>'+
   '<div class="stat"><b>'+sg(d.prof)+'</b><small>Proficiency</small></div>'+
   (d.sc?'<div class="stat"><b>'+d.sc.dc+'</b><small>Spell save DC</small></div><div class="stat"><b>'+sg(d.sc.atk)+'</b><small>Spell attack</small></div>':'<div class="stat"><b>'+d.passPer+'</b><small>Passive Perception</small></div><button class="stat" id="stInsp"><b>'+(S.insp?'Yes':'No')+'</b><small>Inspiration</small></button>')+'</div>';
- if(!cbtOn()) h+='<button class="btn pri cbton" id="cbStart">Roll initiative<small>Starts combat and opens the combat tracker</small></button>';
+ if(!cbtOn()&&!TB) h+='<button class="btn pri cbton" id="cbStart">Roll initiative<small>Starts combat and opens the combat tracker</small></button>';
  h+=combatCard();
  // attacks
  const ws=weaponList().filter(w=>w.eq||w.unarmed);
@@ -478,5 +489,5 @@ function bindPlay(){
  document.querySelectorAll("[data-ru]").forEach(b=>b.onclick=()=>{ const r=D().res.find(x=>x.key===b.dataset.ru); if(r) useResSheet(r); });
  document.querySelectorAll("[data-scale]").forEach(b=>b.onclick=()=>{ const v=b.dataset.scale.replace(/^d/,"1d"); dmgRoll(b.dataset.sn,v,""); });
  document.querySelectorAll("[data-sv]").forEach(b=>b.onclick=()=>rollSave(b.dataset.sv));
- bindSlots(); bindCombat();
+ bindSlots(); bindCombat(); if(typeof bindEncCard==="function") bindEncCard();
 }

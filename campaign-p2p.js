@@ -50,7 +50,7 @@ function hostStart(code){
  const p=new Peer(peerIdFor(code),PEER_OPTS); p._code=code; host=p;
  p.on("open",()=>{ hostState="open"; campDMReady=true; redrawDM(); });
  p.on("connection",conn=>{
-  conn.on("open",()=>{ hostConns.set(conn.peer,{conn,cids:new Set()}); conn.send({t:"welcome",name:DB.dm.campName||code,code}); });
+  conn.on("open",()=>{ hostConns.set(conn.peer,{conn,cids:new Set()}); conn.send({t:"welcome",name:DB.dm.campName||code,code}); if(typeof encSnapshot==="function") try{ conn.send({t:"enc",enc:encSnapshot()}); }catch(e){} });
   conn.on("data",m=>hostData(conn,m));
   conn.on("close",()=>{ hostConns.delete(conn.peer); redrawDM(); });
   conn.on("error",()=>{});
@@ -66,6 +66,7 @@ function hostStop(){ if(host){ try{ host.destroy(); }catch(e){} } host=null; hos
 function hostData(conn,m){
  if(!m||typeof m!=="object") return;
  const h=hostConns.get(conn.peer);
+ if(/^(init|endturn|atk|save|dmg)$/.test(m.t)){ if(typeof tableHost==="function") tableHost(conn,m); return; }
  if(m.t==="state"&&m.p&&typeof m.p==="object"&&m.p.cid){
   const p=m.p, cid=String(p.cid).slice(0,40); if(h) h.cids.add(cid);
   DB.dm.copies=DB.dm.copies||{}; const isNew=!DB.dm.copies[cid];
@@ -145,6 +146,7 @@ function playerData(code,m){
  campLast=Date.now(); if(pconn[code]) pconn[code].heard=Date.now();
  if(m.name&&/^(ping|welcome|seq)$/.test(m.t)){ const name=String(m.name).slice(0,60); if(pconn[code]) pconn[code].name=name; let ch=false; DB.chars.forEach(c=>{ if(c.camp&&c.camp.code===code&&c.camp.name!==name){ c.camp.name=name; ch=true; } }); if(ch){ persist(); redrawDM(); } }
  if(m.t==="ping"||m.t==="welcome") return;
+ if(typeof tablePlayer==="function"&&tablePlayer(code,m)) return;
  const c=DB.chars.find(x=>x.id===m.cid&&x.camp&&x.camp.code===code); if(!c) return;
  if(m.t==="seq"){ c.camp.done=Math.max(c.camp.done||0,+m.seq||0); persist(); return; }
  if(m.t==="reqs"&&Array.isArray(m.reqs)){
@@ -179,7 +181,7 @@ function campPush(){ clearTimeout(campPushT); campPushT=setTimeout(()=>DB.chars.
 // ================= the 5-second loop =================
 function campTick(){
  if(!campOK()||!dataReady) return;
- if(DB.dm.camp){ hostStart(DB.dm.camp); hostConns.forEach(h=>{ if(h.conn.open) try{ h.conn.send({t:"ping",name:DB.dm.campName||DB.dm.camp}); }catch(e){} }); Object.keys(DB.dm.copies||{}).forEach(hostSendPending); campRebuild(); }
+ if(DB.dm.camp){ hostStart(DB.dm.camp); hostConns.forEach(h=>{ if(h.conn.open) try{ h.conn.send({t:"ping",name:DB.dm.campName||DB.dm.camp}); }catch(e){} }); if(typeof encBroadcast==="function") encBroadcast(true); Object.keys(DB.dm.copies||{}).forEach(hostSendPending); campRebuild(); }
  const codes=[...new Set(DB.chars.filter(c=>c.camp).map(c=>c.camp.code))];
  codes.forEach(code=>{ const k=pconn[code];
   if(k&&k.conn&&k.conn.open&&Date.now()-(k.heard||0)>12000){ try{ k.conn.close(); }catch(e){} k.state="closed"; k.since=0; }
