@@ -4,7 +4,8 @@
 // that happens the same messages travel through free public MQTT message servers over a normal secure web
 // connection. Everything is encrypted first with a key made from the campaign code, and the address used
 // on those servers is derived from the code too, so the servers only pass along sealed envelopes.
-const RELAYS=window.LEDGER_RELAYS||["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt","wss://test.mosquitto.org:8081/mqtt"];
+// the first two use the normal web port, which even strict networks leave open
+const RELAYS=window.LEDGER_RELAYS||["wss://mqtt.eclipseprojects.io/mqtt",{url:"wss://public.cloud.shiftr.io",user:"public",pass:"public"},"wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
 const relayOK=()=>typeof WebSocket!=="undefined"&&!!(window.crypto&&crypto.subtle);
 const rlKeys={};
 function relayKey(code){ return rlKeys[code]=rlKeys[code]||(async()=>{ const te=new TextEncoder(), base=await crypto.subtle.importKey("raw",te.encode(code),"PBKDF2",false,["deriveBits"]); const bits=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:te.encode("adventurers-ledger-relay-1"),iterations:150000},base,384)); return {key:await crypto.subtle.importKey("raw",bits.slice(0,32),"AES-GCM",false,["encrypt","decrypt"]),topic:"advledger/"+[...bits.slice(32)].map(b=>b.toString(16).padStart(2,"0")).join("")}; })(); }
@@ -13,10 +14,11 @@ async function relayOpen(k,u){ try{ return JSON.parse(new TextDecoder().decode(a
 
 // ----- the little bit of MQTT 3.1.1 this needs: connect, subscribe, publish, ping -----
 class Mq{
- constructor(url,topic,onmsg,onstate){
+ constructor(srv,topic,onmsg,onstate){
+  const url=srv.url||srv;
   this.up=false; this.buf=new Uint8Array(0); this.dead=false; const ws=this.ws=new WebSocket(url,"mqtt"); ws.binaryType="arraybuffer";
   const str=s=>{ const b=new TextEncoder().encode(s); return [b.length>>8,b.length&255,...b]; };
-  ws.onopen=()=>this.pk(0x10,[...str("MQTT"),4,2,0,120,...str("al-"+uid()+uid())]);
+  ws.onopen=()=>this.pk(0x10,[...str("MQTT"),4,srv.user?0xC2:2,0,120,...str("al-"+uid()+uid()),...(srv.user?[...str(srv.user),...str(srv.pass)]:[])]);
   ws.onmessage=e=>{ const a=new Uint8Array(e.data), b=new Uint8Array(this.buf.length+a.length); b.set(this.buf); b.set(a,this.buf.length); this.buf=b; this.read(t=>{ if(t.type===2){ if(t.body[1]!==0) return this.close(); this.pk(0x82,[0,1,...str(topic),0]); } else if(t.type===9){ this.up=true; onstate(true); } else if(t.type===3){ const n=t.body[0]<<8|t.body[1]; onmsg(t.body.slice(2+n)); } }); };
   ws.onclose=ws.onerror=()=>{ if(this.dead) return; this.dead=true; this.up=false; clearInterval(this.iv); onstate(false); };
   this.iv=setInterval(()=>{ if(this.up) this.pk(0xC0,[]); },50000); this.str=str;
