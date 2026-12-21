@@ -231,7 +231,7 @@ function importXML(txt){
 }
 
 // ================= Render and start =================
-function renderTab(){ ({play:renderPlay,spells:renderSpells,feat:renderFeat,skills:renderSkills,gear:renderGear,build:renderBuild,hero:renderHero,dm:renderDM})[tab](); }
+function renderTab(){ ({play:renderPlay,spells:renderSpells,powers:renderPowers,feat:renderFeat,skills:renderSkills,gear:renderGear,build:renderBuild,hero:renderHero,dm:renderDM})[tab](); }
 function renderAll(){ renderHeader(); renderTab(); if(typeof tableNav==="function") tableNav(); }
 function start(data){
  try{ const ls=localStorage.getItem(LS); if(ls) DB=mergeDB(JSON.parse(ls)); }catch(e){}

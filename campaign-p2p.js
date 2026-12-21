@@ -66,7 +66,7 @@ function hostStop(){ if(host){ try{ host.destroy(); }catch(e){} } host=null; hos
 function hostData(conn,m){
  if(!m||typeof m!=="object") return;
  const h=hostConns.get(conn.peer);
- if(/^(init|endturn|atk|save|dmg)$/.test(m.t)){ if(typeof tableHost==="function") tableHost(conn,m); return; }
+ if(/^(init|endturn|atk|save|dmg|cond|use|contest)$/.test(m.t)){ if(typeof tableHost==="function") tableHost(conn,m); return; }
  if(m.t==="state"&&m.p&&typeof m.p==="object"&&m.p.cid){
   const p=m.p, cid=String(p.cid).slice(0,40); if(h) h.cids.add(cid);
   DB.dm.copies=DB.dm.copies||{}; const isNew=!DB.dm.copies[cid];

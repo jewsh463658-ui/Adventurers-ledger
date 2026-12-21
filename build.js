@@ -144,7 +144,7 @@ function bClass(){
  });
  h+='<button class="btn" id="bAddCls" style="width:100%">'+(S.classes.length?'Add another class (multiclass)':'Choose a class')+'</button>';
  h+='<p class="mut sm" style="margin:8px 0 0">The + and \u2212 buttons change a level directly. Level up walks you through hit points and choices.</p></div>';
- h+='<div class="card"><h2>Hit points</h2><p class="sm">Average hit points per level give <b>'+d.maxHP+'</b> max HP'+(S.ov.hpAdj?' (including '+sg(+S.ov.hpAdj)+' from rolls or other bonuses)':'')+(S.ov.maxHP!=null&&S.ov.maxHP!==""?' (set by hand on Edit numbers)':'')+'.</p><p class="sm mut">Rolled HP when leveling? Level up can roll for you and records the difference.</p></div>';
+ h+='<div class="card"><h2>Hit points</h2><p class="sm">Average hit points per level give <b>'+d.maxHP+'</b> max HP'+(S.ov.hpAdj?' (including '+sg(+S.ov.hpAdj)+' from rolls or other bonuses)':'')+(S.ov.maxHP!=null&&S.ov.maxHP!==""?' (set by hand on Edit numbers)':'')+'.</p><p class="sm mut">Level up lets you take the average, roll in the app, take the maximum, or type in your own roll, and records the difference. The + button uses the average.</p></div>';
  // planner
  h+='<div class="card"><h2>Next levels</h2>'+planner()+'</div>';
  return h;
@@ -172,19 +172,23 @@ function levelChecks(cn,l){
  const ch=[...(c.choices||[]),...((sub&&sub.choices)||[])].filter(q=>(q.at||[]).includes(l)); ch.forEach(q=>notes.push("pick "+q.n));
  if(notes.length) setTimeout(()=>toast(cn+" "+l+": "+notes.join(", "),false),400);
 }
-// Level up: pick the class, see what it gives, take HP (average or roll), then the ASI or feat if due
+// Level up: pick the class, see what it gives, take HP (average, roll, maximum or typed in), then the ASI or feat if due
 let LU=null;
 function openLevelUp(){
  const d=D(); if(d.lv>=20) return toast("Already level 20",false);
  const opts=[...IX().classes.values()].map(c=>{ const x=S.classes.find(q=>q.c===c.name); const nl=x?x.lvl+1:1; const [ok,why]=x?[true,""]:mcOK(c); return {c,nl,ok,why,x}; }).filter(o=>o.nl<=20);
- if(!LU) LU={c:(d.cls[0]&&d.cls[0].c)||null,hp:"avg",asi:"asi",a:"",b:"",feat:"",roll:null};
+ if(!LU) LU={c:(d.cls[0]&&d.cls[0].c)||null,hp:S.hpMode||"avg",man:null,asi:"asi",a:"",b:"",feat:"",roll:null};
  const sel=opts.find(o=>o.c.name===LU.c)||opts[0]; LU.c=sel.c.name;
  const sub=sel.x?SUB(sel.c.name,sel.x.sub):null;
  let h='<div class="row"><h2 class="sp">Level up to '+(d.lv+1)+'</h2></div><p class="sm mut">Choose the class to take a level in. Classes you don\'t have yet are multiclass options.</p>';
  h+=opts.sort((a,b)=>(!!b.x-!!a.x)||a.c.name.localeCompare(b.c.name)).map(o=>'<button class="cls'+(o.c.name===LU.c?' on':'')+'" data-luc="'+esc(o.c.name)+'"><span class="hdie">d'+o.c.hd+'</span><span class="sp"><b>'+esc(o.c.name)+' '+o.nl+'</b><br><span class="sm mut">'+esc(featsAt(o.c,o.x?SUB(o.c.name,o.x.sub):null,o.nl).join(", ")||"Hit points")+'</span>'+(o.ok?'':'<br><span class="sm ctr">'+esc(o.why)+'</span>')+'</span></button>').join("");
  const hd=sel.c.hd, avg=Math.floor(hd/2)+1, con=d.m.CON;
  const firstEver=!S.classes.length;
- h+='<div class="gain"><h3>Hit points</h3>'+(firstEver?'<p class="sm">First level: '+hd+' + CON '+sg(con)+'.</p>':'<div class="seg" id="luHp"><button data-v="avg" class="'+(LU.hp==="avg"?'on':'')+'">Average '+avg+'</button><button data-v="roll" class="'+(LU.hp==="roll"?'on':'')+'">Roll d'+hd+(LU.roll?' ('+LU.roll+')':'')+'</button></div><p class="sm mut" style="margin:4px 0 0">Plus CON '+sg(con)+' and any per-level bonuses.</p>')+'</div>';
+ if(LU.hp==="roll"&&!LU.roll) LU.roll=rnd(hd);
+ const lv1=(d.r&&d.r.hpPerLevel||0)+(d.sr&&d.sr.hpPerLevel||0)+(sub&&sub.hpPerLevel||0)+S.feats.reduce((a,f)=>a+((FEAT(f)||{}).hp||0),0);
+ const die=()=>LU.hp==="max"?hd:LU.hp==="roll"?LU.roll:LU.hp==="man"?LU.man:avg;
+ const gainTxt=()=>die()==null?'Type the number you rolled on the d'+hd+'.':'You gain <b>'+(die()+con+lv1)+' HP</b>: '+die()+' from the d'+hd+', CON '+sg(con)+(lv1?', '+sg(lv1)+' from per-level bonuses':'')+'.';
+ h+='<div class="gain"><h3>Hit points</h3>'+(firstEver?'<p class="sm">First level: '+hd+' + CON '+sg(con)+'.</p>':'<div class="seg" id="luHp"><button data-v="avg" class="'+(LU.hp==="avg"?'on':'')+'">Average '+avg+'</button><button data-v="roll" class="'+(LU.hp==="roll"?'on':'')+'">Roll d'+hd+(LU.roll?' ('+LU.roll+')':'')+'</button><button data-v="max" class="'+(LU.hp==="max"?'on':'')+'">Max '+hd+'</button><button data-v="man" class="'+(LU.hp==="man"?'on':'')+'">Enter</button></div>'+(LU.hp==="man"?'<label class="row" style="margin-top:8px"><span class="sp">Your roll on the d'+hd+'</span><input class="in n" id="luMan" type="number" inputmode="numeric" min="1" max="'+hd+'" value="'+(LU.man??"")+'" placeholder="1\u2013'+hd+'"></label>':'')+'<p class="sm" id="luGain" style="margin:6px 0 0">'+gainTxt()+'</p>')+'</div>';
  const asiDue=(sel.c.asi||[]).includes(sel.nl);
  if(asiDue){
   h+='<div class="gain"><h3>Ability Score Improvement</h3><div class="seg" id="luAsi"><button data-v="asi" class="'+(LU.asi==="asi"?'on':'')+'">Raise scores</button><button data-v="feat" class="'+(LU.asi==="feat"?'on':'')+'">Take a feat</button></div>';
@@ -196,20 +200,24 @@ function openLevelUp(){
  h+='<div class="grid g2" style="margin-top:10px"><button class="btn" id="luNo">Cancel</button><button class="btn pri" id="luYes">Take '+esc(sel.c.name)+' '+sel.nl+'</button></div>';
  openSheet(h);
  const re=()=>reopen(openLevelUp);
- document.querySelectorAll("[data-luc]").forEach(b=>b.onclick=()=>{ LU.c=b.dataset.luc; LU.roll=null; re(); });
- document.querySelectorAll("#luHp button").forEach(b=>b.onclick=()=>{ LU.hp=b.dataset.v; if(LU.hp==="roll"&&!LU.roll) LU.roll=rnd(hd); re(); });
+ document.querySelectorAll("[data-luc]").forEach(b=>b.onclick=()=>{ LU.c=b.dataset.luc; LU.roll=null; LU.man=null; re(); });
+ document.querySelectorAll("#luHp button").forEach(b=>b.onclick=()=>{ LU.hp=b.dataset.v; re(); });
+ if($("luMan")) $("luMan").oninput=e=>{ const v=parseInt(e.target.value,10); LU.man=v>=1&&v<=hd?v:null; $("luGain").innerHTML=e.target.value&&LU.man==null?'<span class="warn">A d'+hd+' rolls 1 to '+hd+'.</span>':gainTxt(); };
  document.querySelectorAll("#luAsi button").forEach(b=>b.onclick=()=>{ LU.asi=b.dataset.v; re(); });
  if($("luA")) $("luA").onchange=e=>LU.a=e.target.value; if($("luB")) $("luB").onchange=e=>LU.b=e.target.value;
  if($("luFeat")) $("luFeat").onclick=()=>pickList("Choose a feat",[...IX().feats.values()].map(f=>({k:f.n,t:f.n,s:(f.pre?"Needs "+f.pre+" \u00b7 ":"")+f.x,o:f})),LU.feat,k=>{ LU.feat=k; openLevelUp(); });
  $("luNo").onclick=()=>{ LU=null; closeSheet(); };
  $("luYes").onclick=()=>{
-  const o=sel; const cn=o.c.name;
+  const o=sel; const cn=o.c.name; if(!firstEver&&die()==null){ toast("Type your d"+hd+" roll first",false); if($("luMan")) $("luMan").focus(); return; }
   act(cn+" "+o.nl+" gained",()=>{
+   // a max HP set by hand (an imported sheet) grows by what this level is worth
+   const byHand=S.ov.maxHP!=null&&S.ov.maxHP!==""?+S.ov.maxHP:null; if(byHand!=null) S.ov.maxHP=null;
    const before=D().maxHP;
    const x=S.classes.find(q=>q.c===cn); if(x) x.lvl++; else S.classes.push({c:cn,lvl:1,sub:""});
-   if(!firstEver&&LU.hp==="roll"&&LU.roll) S.ov.hpAdj=(+S.ov.hpAdj||0)+(LU.roll-avg);
+   if(!firstEver){ S.ov.hpAdj=(+S.ov.hpAdj||0)+(die()-avg); S.hpMode=LU.hp; }
    if(asiDue){ if(LU.asi==="asi"){ if(LU.a) S.abAdd[LU.a]=(+S.abAdd[LU.a]||0)+1; if(LU.b) S.abAdd[LU.b]=(+S.abAdd[LU.b]||0)+1; } else if(LU.feat&&!S.feats.includes(LU.feat)) S.feats.push(LU.feat); }
-   const after=D().maxHP; S.hp=firstEver?after:Math.min(after,S.hp+(after-before));
+   const after=D().maxHP; if(byHand!=null) S.ov.maxHP=byHand+(after-before);
+   S.hp=firstEver?after:Math.min(D().maxHP,S.hp+(after-before));
    S.lvHist.push({c:cn,l:o.nl,t:Date.now()});
   });
   const nl=o.nl; LU=null; closeSheet(); levelChecks(cn,nl);
@@ -258,6 +266,8 @@ function choiceSlots(){
  const d=D(); const out=[];
  d.cls.forEach(x=>{ [...(x.data.choices||[]),...((x.sub&&x.sub.choices)||[])].forEach(ch=>{ const at=ch.at||[1]; let n=0; at.forEach((l,i)=>{ if(x.lvl>=l) n+=Array.isArray(ch.count)?(+ch.count[i]||1):(+ch.count||1); }); if(ch.id==="metamagic"&&S.feats.includes("Metamagic Adept")) n+=2; if(n>0) out.push({ch,n,c:x.c}); }); });
  if(!out.some(o=>o.ch.id==="metamagic")&&S.feats.includes("Metamagic Adept")){ const so=CLS("Sorcerer"); const mm=so&&(so.choices||[]).find(q=>q.id==="metamagic"); if(mm) out.push({ch:mm,n:2,c:"Feat"}); }
+ const fromFeat=(f,c,id,n)=>{ if(!S.feats.includes(f)) return; const o=out.find(q=>q.ch.id===id); if(o){ o.n+=n; return; } const k=CLS(c); const ch=k&&[...(k.choices||[]),...k.subclasses.flatMap(s=>s.choices||[])].find(q=>q.id===id); if(ch) out.push({ch,n,c:"Feat"}); };
+ fromFeat("Martial Adept","Fighter","maneuvers",2); fromFeat("Eldritch Adept","Warlock","eldritch-invocations",1);
  return out;
 }
 function bFeat(){

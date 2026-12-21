@@ -310,6 +310,15 @@ textarea.in{min-height:80px;font-size:15px}
 .sb-a{margin:6px 0 !important}
 .meit{border:1px dashed var(--line);border-radius:12px;padding:8px;margin:8px 0}
 .camp-code{font:800 20px/1 "Alegreya Sans";letter-spacing:.14em;padding:8px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+/* powers and action menus */
+nav .in.n9 button{font-size:10px}
+.acth{margin:14px 2px 7px}
+.sp-item.off{opacity:.6}
+.sp-item.off .meta,.sheet .sp-item .meta{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.rscs.big .rsc{min-height:62px;justify-content:center;background:var(--card)}
+.rscs.big .rsc b{font-size:15px}.rscs.big .rsc small{font-size:12px}
+.lvpick{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.lvpick button{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);font-weight:700}
+.lvpick button.on{background:var(--ice);color:light-dark(#fff,#14122a);border-color:transparent}.lvpick button:disabled{opacity:.4}
 /* DM tab */
 .dmrow.tgt{box-shadow:0 0 0 2px var(--ember);background:color-mix(in srgb,var(--ember) 10%,var(--card2))}
 .card.enc{border-color:color-mix(in srgb,var(--ember) 50%,var(--line))}
@@ -339,6 +348,7 @@ textarea.in{min-height:80px;font-size:15px}
 <main class="wrap">
  <section class="view on" id="v-play"></section>
  <section class="view" id="v-spells"></section>
+ <section class="view" id="v-powers"></section>
  <section class="view" id="v-feat"></section>
  <section class="view" id="v-skills"></section>
  <section class="view" id="v-gear"></section>
@@ -358,6 +368,7 @@ textarea.in{min-height:80px;font-size:15px}
 <script src="play.js"></script>
 <script src="spellcast.js"></script>
 <script src="build.js"></script>
+<script src="powers.js"></script>
 <script src="random.js"></script>
 <script src="dm.js"></script>
 <script src="monsters.js"></script>

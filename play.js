@@ -120,10 +120,10 @@ let AT=null;
 function cbtOn(){ return !!(S.cbt&&S.cbt.on); }
 function myTurn(){ return cbtOn()&&S.cbt.turn==="act"; }
 function sneakUsed(){ return cbtOn()&&!!S.cbt.sneak; }
-function attack(id,mode){
+function attack(id,mode,tg){
  const w=wFind(id); if(!w) return;
  mode=mode||(myTurn()?"a":"free");
- AT={id,mode,thrown:false,ally:!!(S.cbt&&S.cbt.ally),allyInc:false,adv:S.adv,res:null,atk:null,nat:null,dmg:null,sneak:null,spent:false,sneakDone:false,tgt:(typeof tableOn==="function"&&tableOn())?S.tgt||null:null,wait:false,sent:null};
+ AT={id,mode,thrown:false,ally:!!(S.cbt&&S.cbt.ally),allyInc:false,adv:S.adv,res:null,atk:null,nat:null,dmg:null,sneak:null,spent:false,sneakDone:false,extra:null,tgt:tg!==undefined?tg:(typeof tableOn==="function"&&tableOn())?S.tgt||null:null,wait:false,sent:null};
  openAtk();
 }
 function sneakEligible(){
@@ -135,13 +135,15 @@ function sneakEligible(){
  if(AT.ally&&AT.allyInc) return [false,"The ally next to the target is incapacitated, so it doesn't count."];
  return [false,"Needs advantage, or another enemy of the target within 5 ft of it (and no disadvantage)."];
 }
-const modeLabel=m=>({a:"Attack action",oa:"Opportunity attack (reaction)",off:"Off-hand attack (bonus action)",free:"Outside combat",ready:"Readied attack (reaction)"})[m]||"";
+const modeLabel=m=>({a:"Attack action",oa:"Opportunity attack (reaction)",off:"Off-hand attack (bonus action)",free:"Outside combat",ready:"Readied attack (reaction)",fl:"Flurry of Blows",ma:"Martial Arts (bonus action)",pw:"From a class power"})[m]||"";
 function spendAttack(){
  if(AT.spent) return; AT.spent=true;
  const w=wFind(AT.id); const c=S.cbt; snap(); touch();
  if(cbtOn()){
   if(AT.mode==="a"){ if(c.atkLeft>0) c.atkLeft--; else { c.used.a=Math.min(c.acts,c.used.a+1); c.atkLeft=D().attacks-1; } if(w.light&&!w.ranged&&!AT.thrown) c.offhand=1; }
   else if(AT.mode==="oa"||AT.mode==="ready") c.used.r=1;
+  else if(AT.mode==="fl") c.flurry=Math.max(0,(c.flurry||0)-1);
+  else if(AT.mode==="ma") c.used.b=1;
   else if(AT.mode==="off"){ c.used.b=1; c.offhand=0; }
  }
  if(w.item&&w.item.ammo>0&&w.ranged){ w.item.ammo--; }
@@ -175,9 +177,10 @@ function openAtk(){
    if(rogue) h+='<div class="row rvl"><button class="chip'+(AT.sneak&&can?' on':'')+'" id="atSneak"'+(can?'':' disabled')+'>Add Sneak Attack '+(r==="crit"?2*d.sneak:d.sneak)+'d6</button></div>';
    h+='<div class="row rvl"><span class="sp sm">'+(AT.dmg!=null?'Damage: <b>'+AT.dmg+'</b>':'Damage: '+dmgText(st)+(r==="crit"?' with the dice doubled':''))+(AT.sent?' \u00b7 <b class="good">'+esc(AT.sent)+'</b>':'')+'</span>'+(AT.sent?'':'<button class="btn sm'+(AT.dmg==null?' pri':'')+'" id="atDmg">'+(AT.dmg==null?'Roll damage':'Reroll')+'</button>')+'</div>';
   }
+  if(r) { const ps=pwForAttack(w,r==="miss"?"miss":"hit"); if(ps.length) h+='<div class="rvl" style="display:block"><p class="sm" style="margin:6px 0"><b>'+(r==="miss"?'Turn the miss around':'Add to this hit')+'</b></p><div class="cond">'+ps.map(p=>{ const ok=pwCan(p)[0]; return '<button class="chip" data-atp="'+esc(p.id)+'"'+(ok?'':' disabled')+'>'+esc(p.n)+' \u00b7 '+esc(pwCostText(p))+'</button>'; }).join("")+'</div></div>'; }
   h+='</div>';
  }
- const more=cbtOn()&&AT.mode==="a"&&AT.spent&&(S.cbt.atkLeft>0||S.cbt.used.a<S.cbt.acts);
+ const more=cbtOn()&&AT.spent&&(AT.mode==="fl"?S.cbt.flurry>0:AT.mode==="a"&&(S.cbt.atkLeft>0||S.cbt.used.a<S.cbt.acts));
  h+='<div class="acts">'+(AT.atk==null?'<button class="btn pri" id="atRoll" style="flex:1">Roll attack '+sg(st.hit)+'</button>':'<button class="btn" id="atRoll">Roll again</button>')+(more?'<button class="btn" id="atNext">Next attack</button>':'')+'<button class="btn'+(AT.atk!=null?' pri':'')+'" id="atDone" style="margin-left:auto">Done</button></div>';
  if(cbtOn()&&AT.mode==="a"&&!AT.spent&&S.cbt.used.a>=S.cbt.acts&&S.cbt.atkLeft<1) h+='<p class="sm warn">Your action is already used this turn.</p>';
  openSheet(h);
@@ -197,7 +200,8 @@ function openAtk(){
  if($("atChange")) $("atChange").onclick=()=>{ AT.res=null; AT.dmg=null; re(); };
  if($("atSneak")) $("atSneak").onclick=()=>{ AT.sneak=!AT.sneak; re(); };
  if($("atDmg")) $("atDmg").onclick=atDamage;
- if($("atNext")) $("atNext").onclick=()=>attack(AT.id,"a");
+ if($("atNext")) $("atNext").onclick=()=>{ const {id,mode,tgt}=AT; attack(id,mode,TB?tgt:undefined); };
+ document.querySelectorAll("[data-atp]").forEach(b=>b.onclick=()=>{ const me=AT; openPower(b.dataset.atp,{tg:me.tgt?[me.tgt]:[],crit:me.res==="crit",atk:true,back:()=>{ AT=me; openAtk(); }}); });
  $("atDone").onclick=()=>{ AT=null; closeSheet(); };
 }
 function atRoll(force){
@@ -221,6 +225,7 @@ function atDamage(force){
  const [el]=d.sneak?sneakEligible():[false];
  const sn=d.sneak&&AT.sneak&&el&&(!sneakUsed()||AT.sneakDone);
  if(sn) groups.push({n:d.sneak,s:6,type:"Sneak Attack"});
+ if(AT.extra){ const x=parseDice(AT.extra.dice); x.groups.forEach(g=>groups.push({n:g.n,s:g.s,type:AT.extra.l})); }
  const flat=(st.die?st.dm:Math.max(1,st.dm))+p.mod;
  const mods=flat?[{l:"Bonus",v:flat}]:[];
  roll({label:(crit?"Critical ":"")+w.n+" damage"+(sn?" + Sneak Attack":""),groups,mods,crit,force:Array.isArray(force)?force:undefined,
@@ -230,7 +235,7 @@ function atDamage(force){
 }
 
 // ================= Combat =================
-const CBT0=()=>({on:false,round:1,init:null,turn:"wait",used:{a:0,b:0,r:0,o:0},acts:1,atkLeft:0,surged:0,move:0,dash:0,sneak:0,offhand:0,ally:false,spells:[],rage:false});
+const CBT0=()=>({on:false,round:1,init:null,turn:"wait",used:{a:0,b:0,r:0,o:0},acts:1,atkLeft:0,surged:0,move:0,dash:0,sneak:0,offhand:0,flurry:0,ally:false,spells:[],rage:false});
 const STD_ACTIONS=[["Dash","Gain extra movement equal to your speed this turn."],["Disengage","Your movement doesn't provoke opportunity attacks this turn."],["Dodge","Attacks against you have disadvantage and you have advantage on DEX saves until your next turn."],["Help","Give an ally advantage on their next check, or on an attack against a creature within 5 ft of you."],["Hide","Make a Stealth check to hide."],["Ready","Pick a trigger and an action; you use your reaction when it happens."],["Search","Make a Perception or Investigation check."],["Use an object","Use an item that needs your action."],["Grapple or shove","Athletics contest against the target's Athletics or Acrobatics."]];
 function cbt(){ if(!S.cbt) S.cbt=CBT0(); return S.cbt; }
 function cbtLeft(){ const c=cbt(),d=D(); return (d.speed*(1+c.dash))-c.move; }
@@ -241,7 +246,7 @@ function startTurn(){
  const c=S.cbt, d=D();
  act("Round "+(c.turn==="done"?c.round+1:c.round)+": your turn",()=>{
   if(c.turn==="done") c.round++;
-  c.turn="act"; c.used={a:0,b:0,r:0,o:0}; c.acts=1; c.atkLeft=0; c.surged=0; c.move=0; c.dash=0; c.sneak=0; c.offhand=0; c.spells=[];
+  c.turn="act"; c.used={a:0,b:0,r:0,o:0}; c.acts=1; c.atkLeft=0; c.surged=0; c.move=0; c.dash=0; c.sneak=0; c.offhand=0; c.flurry=0; c.spells=[];
   // Champion Survivor
   const ch=d.cls.find(x=>x.c==="Fighter"&&x.subName==="Champion"&&x.lvl>=18);
   if(ch&&S.hp>0&&S.hp<=Math.floor(d.maxHP/2)) S.hp=Math.min(d.maxHP,S.hp+5+d.m.CON);
@@ -275,38 +280,19 @@ function combatCard(){
  const act1=c.turn==="act";
  const aUsed=c.used.a>=c.acts&&c.atkLeft<1;
  const aTxt=aUsed?'Used':!act1?'On your turn':c.atkLeft>0?c.atkLeft+' attack'+(c.atkLeft>1?'s':'')+' left':c.acts>1?(c.acts-c.used.a)+' of '+c.acts+' left':'Ready';
- const pill=(k,lbl,txt,used)=>'<button class="rsc'+(used?' used':'')+'" data-rsc="'+k+'"><b>'+lbl+'</b><small>'+txt+'</small></button>';
- const chip=(id,lbl,dis,title)=>'<button class="chip" data-cx="'+esc(id)+'"'+(dis?' disabled':'')+(title?' title="'+esc(title)+'"':'')+'>'+esc(lbl)+'</button>';
+ const pill=(k,lbl,txt,used)=>'<button class="rsc'+(used?' used':'')+'" data-rsc="'+k+'" aria-haspopup="dialog"><b>'+lbl+'</b><small>'+txt+'</small></button>';
  const TB=typeof tableOn==="function"&&tableOn();
  let h='<div class="card cbt" id="combat"><div class="row"><h2 class="sp">Combat \u00b7 round '+c.round+'</h2>'+(TB?'<span class="tag">Your DM runs the turns</span>':'<div class="counter"><button class="cbtn" id="rdM" aria-label="Previous round">\u2212</button><button class="cbtn" id="rdP" aria-label="Next round">+</button></div>')+'</div>';
  h+='<p class="mut sm" style="margin:2px 0 10px">'+(c.init!=null?'Initiative '+c.init+' \u00b7 ':'')+(act1?'Your turn':TB?'Waiting for your turn':c.turn==="done"?'Turn ended. Start your next turn when it comes around.':'Waiting for your turn')+(c.rage?' \u00b7 <b class="warn">raging</b>':'')+'</p>';
  if(!TB) h+='<div class="grid g2" style="margin-bottom:10px">'+(act1?'<button class="btn pri" id="cEnd" style="grid-column:1/-1">End turn</button>':'<button class="btn pri" id="cStart">'+(c.turn==="done"?'Start next turn':'Start my turn')+'</button><button class="btn" id="cRoll">Roll initiative again</button>')+'</div>';
- h+='<div class="rscs">'+pill("a",c.acts>1?"Actions \u00d7"+c.acts:"Action",aTxt,aUsed)+pill("b","Bonus",c.used.b?'Used':act1?'Ready':'On your turn',c.used.b)+pill("r","Reaction",c.used.r?'Used':'Ready',c.used.r)+pill("o","Object",c.used.o?'Used':act1?'Ready':'On your turn',c.used.o)+'</div>';
+ h+='<div class="rscs big">'+pill("a",c.acts>1?"Actions \u00d7"+c.acts:"Action",aTxt,aUsed)+pill("b","Bonus",c.used.b?'Used':act1?'Ready':'On your turn',c.used.b)+pill("r","Reaction",c.used.r?'Used':'Ready',c.used.r)+pill("o","Free",'Extras',false)+'</div><p class="sm mut" style="margin:0 0 10px">Tap one to see everything you can do with it.</p>';
+ if(c.atkLeft>0&&act1) h+='<button class="btn pri" data-again="a" style="width:100%;margin-bottom:10px">'+c.atkLeft+' more attack'+(c.atkLeft>1?'s':'')+' from your Attack action</button>';
+ if(c.flurry>0&&act1) h+='<button class="btn pri" data-again="b" style="width:100%;margin-bottom:10px">'+c.flurry+' more Flurry strike'+(c.flurry>1?'s':'')+'</button>';
  if(d.sneak) h+='<button class="cbcount" id="cSneak" style="margin-bottom:8px"><span class="cbh" style="margin:0">Sneak Attack '+d.sneak+'d6 \u00b7 once per turn</span><span class="sm">'+(c.sneak?'<b class="warn">Used this turn.</b> It comes back on the next creature\'s turn, so a reaction attack can still use it then.':'<b class="good">Ready.</b> Finesse or ranged weapon, with advantage or an ally beside the target.')+'</span></button>';
  if(c.spells.length) h+='<p class="sm mut" style="margin:0 0 8px">Spells this turn: '+c.spells.map(s=>esc(s.n)+' ('+(s.lv?ord(s.lv):'cantrip')+', '+esc(s.e==="b"?"bonus action":s.e==="r"?"reaction":"action")+')').join(", ")+'</p>';
  const left=cbtLeft();
  h+='<div class="slot"><span class="lv" style="width:auto">Move</span><span class="sp sm"><b>'+left+' ft left</b> of '+(d.speed*(1+c.dash))+(c.dash?' (dashed)':'')+'</span><div class="counter"><button class="cbtn" id="mvM" aria-label="Move 5 ft">\u22125</button><button class="cbtn" id="mvP" aria-label="Give back 5 ft">+5</button></div></div>';
- const sec=(t,used,body)=>'<div class="cbsec'+(used?' dim':'')+'"><div class="cbh">'+t+'</div><div class="cond">'+body+'</div></div>';
- const aDis=!act1||aUsed, bDis=!act1||c.used.b, rDis=c.used.r, oDis=!act1||c.used.o;
- const ws=weaponList().filter(w=>w.eq||w.unarmed);
- let A=ws.map(w=>chip("atk:"+w.id,w.n+" "+sg(wStats(w).hit),aDis)).join("");
- const surge=findRes("action-surge"); if(surge) A+=chip("res:"+surge.key,"Action Surge ("+resLeft(surge)+" left)",!act1||resLeft(surge)<1||c.surged);
- if(d.casters.length) A+=chip("spells","Cast a spell",!act1);
- A+=STD_ACTIONS.map(x=>chip("std:"+x[0],x[0],aDis,x[1])).join("");
- let B='';
- if(d.rogue>=2) B+=["Dash","Disengage","Hide"].map(x=>chip("cun:"+x,"Cunning Action: "+x,bDis)).join("");
- const off=weaponList().filter(w=>w.eq&&w.light&&!w.ranged);
- B+=off.map(w=>chip("off:"+w.id,"Off-hand "+w.n,bDis||!c.offhand)).join("");
- if(d.casters.length) B+=chip("spells","Bonus-action spell",bDis);
- let R='';
- if(d.rogue>=5) R+=chip("ud","Uncanny Dodge: halve a hit",rDis);
- R+=ws.filter(w=>!w.ranged).map(w=>chip("oa:"+w.id,"Opportunity attack: "+w.n,rDis)).join("");
- if(d.casters.length) R+=chip("spells","Reaction spell",rDis);
- const feats=d.res.filter(r=>!r.item&&!r.key.endsWith(":action-surge"));
- let F=feats.map(r=>chip("res:"+r.key,r.n+" ("+(r.inf?"\u221e":resLeft(r))+")",!r.inf&&resLeft(r)<1)).join("");
- const O=chip("obj:Draw or stow a weapon","Draw or stow a weapon",oDis)+chip("obj:Open a door or grab an item","Open a door or grab an item",oDis);
- h+=sec(c.atkLeft>0?"Action \u00b7 "+c.atkLeft+" more attack"+(c.atkLeft>1?"s":"")+" from your Attack action":"Action"+(d.attacks>1?" \u00b7 "+d.attacks+" attacks per Attack action":""),aUsed,A)+sec("Bonus action",c.used.b,B||'<span class="mut sm">Nothing listed. Bonus-action features are below.</span>')+sec("Reaction \u00b7 back at the start of your turn",c.used.r,R)+(F?sec("Features and resources",false,F):'')+sec("Free object interaction",c.used.o,O);
- h+='<div class="acts">'+(TB?'':'<button class="btn sm red" id="cOff">End combat</button>')+(findRes("rage")?'<button class="btn sm" id="cRage">'+(c.rage?'Stop raging':'Raging: off')+'</button>':'')+'</div></div>';
+ h+='<div class="acts">'+(TB?(act1?'<button class="btn pri" id="cDone" style="flex:1">I\'m done with my turn</button>':''):'<button class="btn sm red" id="cOff">End combat</button>')+(findRes("rage")?'<button class="btn sm" id="cRage">'+(c.rage?'Stop raging':'Raging: off')+'</button>':'')+'</div></div>';
  return h;
 }
 function bindCombat(){
@@ -321,19 +307,9 @@ function bindCombat(){
  if($("cOff")) $("cOff").onclick=()=>act("Combat over",()=>{ S.cbt=CBT0(); },true);
  $("mvM").onclick=()=>{ if(cbtLeft()<5) return toast("No movement left",false); act("",()=>c.move+=5,true); };
  $("mvP").onclick=()=>act("",()=>c.move=Math.max(0,c.move-5),true);
- document.querySelectorAll("[data-rsc]").forEach(b=>b.onclick=()=>act("",()=>{ const k=b.dataset.rsc; if(k==="a"){ if(c.used.a>=c.acts&&c.atkLeft<1){ c.used.a=0; c.atkLeft=0; } else { c.used.a=c.acts; c.atkLeft=0; } } else c.used[k]=c.used[k]?0:1; },true));
- document.querySelectorAll("[data-cx]").forEach(b=>b.onclick=()=>{
-  const k=b.dataset.cx, kind=k.split(":")[0], rest=k.slice(k.indexOf(":")+1);
-  if(kind==="atk") return attack(rest,"a");
-  if(kind==="oa") return attack(rest,"oa");
-  if(kind==="off") return attack(rest,"off");
-  if(kind==="spells") return go("spells");
-  if(kind==="res"){ const r=D().res.find(x=>x.key===rest); if(r) useResSheet(r,r.key.endsWith(":action-surge")?"":""); return; }
-  if(kind==="std"){ const x=STD_ACTIONS.find(y=>y[0]===rest); act(rest+": "+x[1],()=>{ c.used.a=Math.min(c.acts,c.used.a+1); c.atkLeft=0; if(rest==="Dash") c.dash++; },true); if(rest==="Hide") rollSkill("Stealth"); if(rest==="Search") rollSkill("Perception"); if(rest==="Grapple or shove") rollSkill("Athletics"); return; }
-  if(kind==="cun"){ act("Cunning Action: "+rest,()=>{ c.used.b=1; if(rest==="Dash") c.dash++; },true); if(rest==="Hide") rollSkill("Stealth"); return; }
-  if(k==="ud") return openHP();
-  if(kind==="obj"){ act(rest,()=>c.used.o=1,true); return; }
- });
+ document.querySelectorAll("[data-rsc]").forEach(b=>b.onclick=()=>openActs(b.dataset.rsc));
+ document.querySelectorAll("[data-again]").forEach(b=>b.onclick=()=>{ ACF[b.dataset.again]="Attacks"; openActs(b.dataset.again); });
+ if($("cDone")) $("cDone").onclick=()=>{ if(tableSend({t:"endturn"})) toast("Told your DM you're done",false); };
 }
 
 // ================= Rests =================
@@ -356,7 +332,7 @@ function openShortRest(){
  h+='<div class="grid g2"><button class="btn" id="srNo">Cancel</button><button class="btn pri" id="srYes">Take the short rest</button></div>';
  openSheet(h); bindHitDice(openShortRest);
  $("srNo").onclick=closeSheet;
- $("srYes").onclick=()=>{ const pre=restSnap(); act("Short rest taken",()=>{ D().res.forEach(r=>{ if(r.rest==="short"&&!r.item) S.used[r.key]=0; }); S.pactUsed=0; if(S.cbt) S.cbt=CBT0(); S.restUndo=pre; },true); toast("Short rest taken",undoRest); const r2=slotRecRes()[0]; if(r2&&slotRecSpent().length) openSlotRecovery(r2,true); else closeSheet(); };
+ $("srYes").onclick=()=>{ const pre=restSnap(); act("Short rest taken",()=>{ D().res.forEach(r=>{ if(r.rest==="short"&&!r.item) S.used[r.key]=0; }); Object.keys(S.used).forEach(k=>{ if(k.startsWith("pw:s:")) delete S.used[k]; }); S.pactUsed=0; if(S.cbt) S.cbt=CBT0(); S.restUndo=pre; },true); toast("Short rest taken",undoRest); const r2=slotRecRes()[0]; if(r2&&slotRecSpent().length) openSlotRecovery(r2,true); else closeSheet(); };
 }
 function openLongRest(){
  if(typeof tableLocked==="function"&&tableLocked()) return toast("No resting while your DM has you locked in combat",false);
@@ -442,7 +418,7 @@ function renderPlay(){
   h+='<div class="row" style="margin-top:8px"><span>Successes</span>'+[0,1,2].map(i=>'<span class="pip'+(i<S.death.s?' full':'')+'" style="width:24px;height:24px"></span>').join("")+'<span class="sp"></span><span>Failures</span>'+[0,1,2].map(i=>'<span class="pip'+(i<S.death.f?' full':'')+'" style="width:24px;height:24px;border-color:var(--ember);'+(i<S.death.f?'background:var(--ember)':'')+'"></span>').join("")+'</div></div>';
  }
  const TB=typeof tableOn==="function"&&tableOn();
- if(TB) h+=encCard();
+ if(TB) h+=myTurn()?combatCard()+encCard():encCard()+combatCard();
  h+='<div class="grid g3 g3w" style="margin-bottom:12px">'+
   '<button class="stat" id="stAC"><b>'+d.ac+'</b><small>Armor class</small></button>'+
   '<button class="stat" id="stInit"><b>'+sg(d.init)+'</b><small>Initiative</small></button>'+
@@ -450,7 +426,7 @@ function renderPlay(){
   '<div class="stat"><b>'+sg(d.prof)+'</b><small>Proficiency</small></div>'+
   (d.sc?'<div class="stat"><b>'+d.sc.dc+'</b><small>Spell save DC</small></div><div class="stat"><b>'+sg(d.sc.atk)+'</b><small>Spell attack</small></div>':'<div class="stat"><b>'+d.passPer+'</b><small>Passive Perception</small></div><button class="stat" id="stInsp"><b>'+(S.insp?'Yes':'No')+'</b><small>Inspiration</small></button>')+'</div>';
  if(!cbtOn()&&!TB) h+='<button class="btn pri cbton" id="cbStart">Roll initiative<small>Starts combat and opens the combat tracker</small></button>';
- h+=combatCard();
+ if(!TB) h+=combatCard();
  // attacks
  const ws=weaponList().filter(w=>w.eq||w.unarmed);
  h+='<div class="card"><div class="row"><h2 class="sp">Attacks</h2><button class="btn sm" id="toGear">Gear</button></div>'+ws.map(w=>{ const st=wStats(w); return '<button class="sp-item" data-atk="'+esc(w.id)+'"><span class="ic">'+(w.item?icon(w.item,38):'\u270a')+'</span><span class="sp"><span class="nm">'+esc(w.n)+'</span><span class="meta">'+esc(dmgText(st))+' '+esc(w.type)+(w.range?' \u00b7 '+esc(w.range)+' ft':'')+'</span></span><span class="q">'+sg(st.hit)+'</span></button>'; }).join("")+(ws.length<2?'<p class="mut sm">Add weapons on the Gear tab and mark them as carried.</p>':'')+'</div>';
@@ -482,7 +458,7 @@ function bindPlay(){
  q("concX",()=>act("Stopped concentrating",()=>S.conc=null));
  q("exM",()=>act("Exhaustion "+Math.max(0,S.exh-1),()=>S.exh=Math.max(0,S.exh-1)));
  q("exP",()=>act("Exhaustion "+Math.min(6,S.exh+1)+": "+EXH[Math.min(6,S.exh+1)],()=>{ S.exh=Math.min(6,S.exh+1); if(S.exh>=6){ S.hp=0; S.death={s:0,f:3}; } }));
- document.querySelectorAll("[data-atk]").forEach(b=>b.onclick=()=>attack(b.dataset.atk));
+ document.querySelectorAll("[data-atk]").forEach(b=>b.onclick=()=>attackPick(b.dataset.atk));
  document.querySelectorAll("[data-cond]").forEach(b=>b.onclick=()=>{ const c=b.dataset.cond; act("",()=>{ if(S.conds.includes(c)) S.conds=S.conds.filter(x=>x!==c); else { S.conds.push(c); if(INCAP.includes(c)&&S.conc){ toast("Concentration on "+S.conc+" ends: you're "+c.toLowerCase(),true); S.conc=null; } } }); });
  document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ const r=D().res.find(x=>x.key===b.dataset.rm); if(isSlotRec(r)) return openSlotRecovery(r); if(r&&(r.inf||resLeft(r)>0)) act(r.n+": "+(resLeft(r)-1)+" left",()=>useRes(r)); });
  document.querySelectorAll("[data-rp]").forEach(b=>b.onclick=()=>{ const r=D().res.find(x=>x.key===b.dataset.rp); if(r) act("",()=>giveRes(r)); });

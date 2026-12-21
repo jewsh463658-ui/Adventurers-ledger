@@ -40,17 +40,36 @@ function tableHost(conn,m){
  }
  if(m.t==="save"){
   const ab=AB.includes(m.ab)?m.ab:"DEX", dc=Math.round(+m.dc)||10;
-  const results=(Array.isArray(m.targets)?m.targets:[]).slice(0,12).map(id=>{ const t=dmById(id); if(!t) return null; const v=dmView(t); const b=+((v.sv||{})[ab]??0)||0, r=rnd(20); return {id,n:v.n,roll:r+b,ok:r+b>=dc}; }).filter(Boolean);
+  const results=(Array.isArray(m.targets)?m.targets:[]).slice(0,12).map(id=>{ const t=dmById(id); if(!t) return null; const v=dmView(t); const b=+((v.sv||{})[ab]??0)||0, dis=(Array.isArray(m.dis)?m.dis:[]).includes(id), r=dis?Math.min(rnd(20),rnd(20)):rnd(20), auto=(Array.isArray(m.auto)?m.auto:[]).includes(id); return {id,n:v.n,roll:auto?"auto":r+b,ok:auto||r+b>=dc}; }).filter(Boolean);
   try{ conn.send({t:"saveres",aid:m.aid,results}); }catch(e){}
   if(results.length) toast(name+"'s "+String(m.label||"spell").slice(0,40)+": "+results.map(x=>x.n+(x.ok?" saves":" fails")).join(", "),false);
   return true;
  }
+ // grapple or shove: the target rolls the better of Athletics or Acrobatics (without skill proficiency)
+ if(m.t==="contest"){
+  const t=dmById(m.target); if(!t) return true; const v=dmView(t), what=String(m.label||"Contest").slice(0,20);
+  const b=v.m?Math.max(mod(v.m.ab[0]),mod(v.m.ab[1])):Math.max(+(v.sv||{}).STR||0,+(v.sv||{}).DEX||0), r=rnd(20)+b, win=(Math.round(+m.total)||0)>r;
+  try{ conn.send({t:"contres",aid:m.aid,n:v.n,roll:r,win}); }catch(e){}
+  toast(name+": "+what+" "+v.n+", "+Math.round(+m.total)+" vs "+r+(win?" (succeeds)":" (fails)"),false); return true;
+ }
+ if(m.t==="cond"){
+  const c=String(m.c||""); if(!CONDITIONS.some(([n])=>n===c)) return true;
+  const ts=(Array.isArray(m.targets)?m.targets:[]).slice(0,12).map(dmById).filter(Boolean); if(!ts.length) return true;
+  const note=x=>dmView(x).n+" is "+c.toLowerCase()+" ("+name+(m.label?"'s "+String(m.label).slice(0,40):"")+")", notes=ts.map(note);
+  dmAct(notes.join(" \u00b7 "),()=>ts.forEach((t,i)=>dmChange(t,o=>{ if(!o.conds.includes(c)) o.conds.push(c); },notes[i],{k:"cond",c,on:true}))); return true;
+ }
+ // something with no numbers for the tracker: the DM sees it, and so does any player it's aimed at
+ if(m.t==="use"){
+  const ts=(Array.isArray(m.targets)?m.targets:[]).slice(0,12).map(dmById).filter(Boolean), lbl=String(m.label||"something").slice(0,60), info=String(m.info||"").slice(0,120);
+  const txt=name+" uses "+lbl+(ts.length?" on "+ts.map(t=>dmView(t).n).join(", "):"")+(info?": "+info:""); toast(txt,false);
+  ts.filter(t=>t.rc&&t.rc!==String(m.cid)).forEach(t=>campSend(t.rc,{k:"note"},txt)); return true;
+ }
  if(m.t==="dmg"){
-  const hits=(Array.isArray(m.hits)?m.hits:[]).slice(0,12).map(h=>({t:dmById(h.target),amt:Math.max(0,Math.min(999,Math.floor(+h.amt||0))),heal:!!h.heal})).filter(h=>h.t&&h.amt>0);
+  const hits=(Array.isArray(m.hits)?m.hits:[]).slice(0,12).map(h=>({t:dmById(h.target),amt:Math.max(0,Math.min(999,Math.floor(+h.amt||0))),heal:!!h.heal,temp:!!h.temp})).filter(h=>h.t&&h.amt>0);
   if(!hits.length) return true;
   const lbl=String(m.label||"").slice(0,40), typ=String(m.type||"").slice(0,20);
-  const notes=hits.map(h=>{ const n=dmView(h.t).n; return h.heal?name+" heals "+n+" for "+h.amt:name+(lbl?"'s "+lbl:"")+" deals "+h.amt+(typ?" "+typ:"")+" damage to "+n; });
-  dmAct(notes.join(" \u00b7 "),()=>hits.forEach((h,i)=>{ if(h.heal) dmHeal(h.t,h.amt,notes[i]); else dmDamage(h.t,h.amt,notes[i]); }));
+  const notes=hits.map(h=>{ const n=dmView(h.t).n; return h.temp?name+" gives "+n+" "+h.amt+" temporary HP":h.heal?name+" heals "+n+" for "+h.amt:name+(lbl?"'s "+lbl:"")+" deals "+h.amt+(typ?" "+typ:"")+" damage to "+n; });
+  dmAct(notes.join(" \u00b7 "),()=>hits.forEach((h,i)=>{ if(h.temp) dmChange(h.t,o=>{ o.temp=Math.max(o.temp,h.amt); },notes[i],{k:"temp",amt:h.amt}); else if(h.heal) dmHeal(h.t,h.amt,notes[i]); else dmDamage(h.t,h.amt,notes[i]); }));
   try{ conn.send({t:"dmgres",aid:m.aid,res:hits.map(h=>{ const v=dmView(h.t); return {n:v.n,hp:v.pc?v.hp:null,band:v.pc?null:encBand(v.hp,v.max)}; })}); }catch(e){}
   return true;
  }
@@ -76,21 +95,23 @@ function tblEnc(){ const c=tblCode(); return c?ENC[c]||null:null; }
 function tblMine(){ const e=tblEnc(); return e&&S?e.list.find(x=>x.cid===S.id)||null:null; }
 function tableOn(){ const e=tblEnc(); return !!(e&&e.on&&tblMine()); }
 function tableLocked(){ const e=tblEnc(); if(!(e&&e.on&&e.lock&&tblMine())) return false; const k=pconn[tblCode()]; return !!(k&&Date.now()-(k.heard||0)<60000); }
-const LOCK_TABS=["play","spells","feat","skills"];
+const LOCK_TABS=["play","spells","powers","feat","skills"];
 function tableAllowTab(t){ return !tableLocked()||LOCK_TABS.includes(t); }
 function tableNav(){
  const L=tableLocked(); document.body.classList.toggle("locked",L);
  const btns=[...$("nav").querySelectorAll("button")]; let n=0;
- btns.forEach(b=>{ const hide=L&&!LOCK_TABS.includes(b.dataset.t); b.style.display=hide?"none":""; if(!hide) n++; });
+ const pw=typeof pwHasTab==="function"&&pwHasTab();
+ btns.forEach(b=>{ if(b.dataset.t==="powers"&&pw){ const l=pwNavLabel(); if(b.lastChild.textContent!==l) b.lastChild.textContent=l; } const hide=(L&&!LOCK_TABS.includes(b.dataset.t))||(b.dataset.t==="powers"&&!pw); b.style.display=hide?"none":""; if(!hide) n++; });
  $("nav").style.gridTemplateColumns="repeat("+n+",minmax(0,1fr))";
- if(L&&!LOCK_TABS.includes(tab)) go("play");
+ $("nav").classList.toggle("n9",n>8);
+ if((L&&!LOCK_TABS.includes(tab))||(tab==="powers"&&dataReady&&!pw)) go("play");
 }
 function tableSend(m){ const code=tblCode(); const k=code&&pconn[code]; if(!k||!k.conn||!k.conn.open){ toast("Not connected to your DM right now",false); return false; } try{ k.conn.send(Object.assign({cid:S.id},m)); return true; }catch(e){ return false; } }
 // send something that the DM's app answers; fn gets the answer
 function tableAsk(t,m,fn){ const aid=++TBL.n+"-"+Date.now(); TBL.wait[aid]=fn; if(!tableSend(Object.assign({t,aid},m))){ delete TBL.wait[aid]; return false; } setTimeout(()=>{ if(TBL.wait[aid]){ delete TBL.wait[aid]; toast("The DM's app didn't answer. Try again in a moment.",false); } },10000); return true; }
 function tablePlayer(code,m){
  if(m.t==="enc"&&m.enc&&Array.isArray(m.enc.list)){ const prev=ENC[code]; ENC[code]=m.enc; tableSync(code,prev); return true; }
- if(/^(atkres|saveres|dmgres)$/.test(m.t)){ const f=TBL.wait[m.aid]; if(f){ delete TBL.wait[m.aid]; f(m); } return true; }
+ if(/^(atkres|saveres|dmgres|contres)$/.test(m.t)){ const f=TBL.wait[m.aid]; if(f){ delete TBL.wait[m.aid]; f(m); } return true; }
  return false;
 }
 function tableSync(code,prev){
@@ -103,7 +124,7 @@ function tableSync(code,prev){
   const rd=Math.max(1,enc.round||1); if(c.cbt.round!==rd){ c.cbt.round=rd; changed=true; }
   if(c.cbt.init!==mine.init){ c.cbt.init=mine.init; changed=true; }
   const now=enc.round>0&&enc.cur===mine.id;
-  if(now&&c.cbt.turn!=="act"){ Object.assign(c.cbt,{turn:"act",used:{a:0,b:0,r:0,o:0},acts:1,atkLeft:0,surged:0,move:0,dash:0,sneak:0,offhand:0,spells:[]}); changed=true; toast("Your turn! Round "+enc.round,false); try{ navigator.vibrate&&navigator.vibrate([120,60,120]); }catch(e){} }
+  if(now&&c.cbt.turn!=="act"){ Object.assign(c.cbt,{turn:"act",used:{a:0,b:0,r:0,o:0},flurry:0,acts:1,atkLeft:0,surged:0,move:0,dash:0,sneak:0,offhand:0,spells:[]}); changed=true; toast("Your turn! Round "+enc.round,false); try{ navigator.vibrate&&navigator.vibrate([120,60,120]); }catch(e){} }
   else if(!now&&c.cbt.turn==="act"){ c.cbt.turn="done"; c.cbt.sneak=0; c.cbt.offhand=0; changed=true; }
   if(mine.init==null&&TBL.askedInit!==code+"-"+c.id){ TBL.askedInit=code+"-"+c.id; setTimeout(tableAskInit,3000); }
  } else if(!enc.on) TBL.askedInit=null;
@@ -122,18 +143,17 @@ function encCard(){
  const enc=tblEnc(), mine=tblMine(); if(!enc||!enc.on||!mine) return '';
  const cur=enc.list.find(x=>x.id===enc.cur);
  let h='<div class="card enc" id="encCard"><div class="row"><h2 class="sp">Encounter</h2>'+(enc.round?'<span class="tag">Round '+enc.round+'</span>':'')+(enc.lock?'<span class="tag">Locked by your DM</span>':'')+'</div>';
- h+='<p class="sm" style="margin:4px 0 8px">'+(!enc.round?'Waiting for the DM to begin round 1.':cur?(cur.id===mine.id?'<b class="good">Your turn.</b> Pick a target, then attack or cast.':'<b>'+esc(cur.n)+'</b>\'s turn.'):'')+'</p>';
+ h+='<p class="sm" style="margin:4px 0 8px">'+(!enc.round?'Waiting for the DM to begin round 1.':cur?(cur.id===mine.id?'<b class="good">Your turn.</b> Tap Action, Bonus or Reaction to see everything you can do.':'<b>'+esc(cur.n)+'</b>\'s turn.'):'')+'</p>';
  h+=enc.list.map(x=>{ const me=x.id===mine.id, on=enc.cur===x.id, tg=S.tgt===x.id, pct=x.pc?Math.max(0,Math.min(100,x.max?x.hp/x.max*100:0)):x.pct, down=x.pc?x.hp<=0:x.band==="Down";
   return '<button class="dmrow'+(on?' on':'')+(tg?' tgt':'')+(down?' down':'')+' s-'+esc(x.side||"foe")+'" data-etg="'+esc(x.id)+'"'+(me?' data-me="1"':'')+'><span class="ini">'+(x.init??'\u2013')+'</span><span class="sp"><b>'+esc(x.n)+(me?' <span class="tag">You</span>':'')+(tg?' <span class="tag">Target</span>':'')+'</b><small>'+(x.conds&&x.conds.length?'<span class="ctr">'+esc(x.conds.join(", "))+'</span>':(x.pc?'':esc(x.band||"")))+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp">'+(x.pc?'<b>'+x.hp+(x.temp?'<em>+'+x.temp+'</em>':'')+'</b><small>of '+x.max+'</small>':'<small>'+esc(x.band||"")+'</small>')+'</span></button>'; }).join("");
- h+='<div class="acts">'+(mine.init==null?'<button class="btn sm pri" id="encInit">Roll initiative</button>':'')+(enc.cur===mine.id?'<button class="btn sm" id="encDone">I\'m done</button>':'')+(S.tgt?'<button class="btn sm" id="encClr">Clear target</button>':'')+'</div>';
- h+='<p class="sm mut" style="margin:0">Tap a creature to target it. Your attacks and spells go to your DM, whose app checks hits against AC and applies the damage.</p></div>';
+ h+='<div class="acts">'+(mine.init==null?'<button class="btn sm pri" id="encInit">Roll initiative</button>':'')+(S.tgt?'<button class="btn sm" id="encClr">Clear target</button>':'')+'</div>';
+ h+='<p class="sm mut" style="margin:0">Each action asks who it affects. Tap a creature here to set your usual target. Your DM\'s app checks hits against AC and applies the results.</p></div>';
  return h;
 }
 function bindEncCard(){
  if(!$("encCard")) return;
  document.querySelectorAll("[data-etg]").forEach(b=>b.onclick=()=>{ if(b.dataset.me) return toast("That's you",false); const id=b.dataset.etg; S.tgt=S.tgt===id?null:id; persist(); renderTab(); });
  if($("encInit")) $("encInit").onclick=tableRollInit;
- if($("encDone")) $("encDone").onclick=()=>{ if(tableSend({t:"endturn"})) toast("Told your DM you're done",false); };
  if($("encClr")) $("encClr").onclick=()=>{ S.tgt=null; persist(); renderTab(); };
 }
 // show a sheet once the dice on screen have finished (or now, if no dice are rolling)

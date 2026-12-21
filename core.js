@@ -261,7 +261,7 @@ function derive(){
  // scales
  const scales=[]; const sv=(id)=>{ const s=scales.find(q=>q.id===id); return s?s.v:""; };
  cls.forEach(x=>[[x.data,x.data.scales],[x.sub,x.sub&&x.sub.scales]].forEach(([o,arr])=>(arr||[]).forEach(s=>{ const v=Array.isArray(s.vals)?s.vals[x.lvl-1]:s.vals; if(v!==""&&v!=null&&v!=="0") scales.push({id:s.id,n:s.n,v:String(v),roll:s.roll,c:x.c}); })));
- const attacks=Math.max(1,...cls.map(x=>{ const s=(x.data.scales||[]).find(q=>q.id==="attacks"); return s?parseInt(s.vals[x.lvl-1])||1:1; }));
+ const attacks=Math.max((L.Warlock||0)>=5&&(S.picks["eldritch-invocations"]||[]).includes("Thirsting Blade")?2:1,...cls.map(x=>{ const s=(x.data.scales||[]).find(q=>q.id==="attacks"); return s?parseInt(s.vals[x.lvl-1])||1:1; }));
  const sneak=parseInt(sv("sneak"))||0;
  const passBonus=+S.ov.passive||0; let obs=0; S.feats.forEach(f=>{ const F=FEAT(f); if(F&&F.passive) obs+=F.passive; });
  const fstyle=styles;
@@ -454,6 +454,7 @@ function openTray(){
 // ================= Navigation =================
 const TABS=[["play","Play",'<path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2 8 12.7 4 8.8l5.5-.8z"/>'],
  ["spells","Spells",'<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h11"/>'],
+ ["powers","Powers",'<path d="M13 2L5 13h6l-1 9 9-12h-6z"/>'],
  ["feat","Features",'<path d="M12 3c2 4 6 5 6 10a6 6 0 01-12 0c0-3 2-4 3-6 1 2 2 3 3 3 0-2-1-4 0-7z"/>'],
  ["skills","Skills",'<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>'],
  ["gear","Gear",'<path d="M6 8h12l-1 12H7z"/><path d="M9 8V6a3 3 0 016 0v2"/>'],
@@ -466,7 +467,7 @@ function bindTabSwipe(){
  let sx=0,sy=0,st=0,track=false;
  const blocked=el=>el.closest('input,select,textarea,.lvbar,.gal,.seg,.lvpick,.tray,.counter,nav,.step,.scroll');
  document.addEventListener("touchstart",e=>{ track=false; if(e.touches.length!==1) return; if($("sheet").classList.contains("on")) return; const t=e.touches[0]; if(t.clientX<24||t.clientX>innerWidth-24) return; if(!e.target.closest("main")||blocked(e.target)) return; sx=t.clientX; sy=t.clientY; st=Date.now(); track=true; },{passive:true});
- document.addEventListener("touchend",e=>{ if(!track) return; track=false; const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy; if(Date.now()-st>700||Math.abs(dx)<70||Math.abs(dx)<Math.abs(dy)*2) return; if(getSelection&&String(getSelection()).length) return; const i=TABS.findIndex(x=>x[0]===tab),n=i+(dx<0?1:-1); if(n<0||n>=TABS.length) return; go(TABS[n][0],dx<0?1:-1); },{passive:true});
+ document.addEventListener("touchend",e=>{ if(!track) return; track=false; const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy; if(Date.now()-st>700||Math.abs(dx)<70||Math.abs(dx)<Math.abs(dy)*2) return; if(getSelection&&String(getSelection()).length) return; const vis=TABS.filter(x=>{ const b=$("nav").querySelector('[data-t="'+x[0]+'"]'); return b&&b.style.display!=="none"; }); const i=vis.findIndex(x=>x[0]===tab),n=i+(dx<0?1:-1); if(i<0||n<0||n>=vis.length) return; go(vis[n][0],dx<0?1:-1); },{passive:true});
 }
 
 // ================= Header =================
