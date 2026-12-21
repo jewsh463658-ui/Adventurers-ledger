@@ -245,7 +245,7 @@ function start(data){
  bindSheetSwipe(); bindTabSwipe();
  const jn=location.hash.match(/^#join-([A-Za-z0-9]{4,8})$/); if(jn){ tab="dm"; const code=jn[1].toUpperCase(); history.replaceState(null,"",location.pathname); const w=setInterval(()=>{ if(!dataReady) return; clearInterval(w); openJoin(code); },200); }
  const h=location.hash.slice(1); if(TABS.some(t=>t[0]===h)) tab=h;
- go(tab); renderHeader();
+ go(tab); renderHeader(); tableNav();
  loadData(); connect();
 }
 window.claude?.hot?.snapshot?.(()=>DB);
