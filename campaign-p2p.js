@@ -24,13 +24,24 @@ function redrawDM(){ if(tab!=="dm") return; const a=document.activeElement; if(a
 function saveLocal(){ try{ localStorage.setItem(LS,JSON.stringify(DB)); }catch(e){} }
 
 // ----- applying a request (the player's app, and the DM's app to show ones still on the way) -----
+// a character losing or regaining HP, by the rules: 0 HP is unconscious, damage while down is a failed death
+// save (two on a critical hit), and damage left over equal to the HP maximum kills outright
+const D0=()=>({s:0,f:0}), deathOf=x=>({s:Math.max(0,Math.min(3,+(x&&x.s)||0)),f:Math.max(0,Math.min(3,+(x&&x.f)||0))});
+function hurt(o,a,max,opt){
+ const was=o.hp, t=Math.min(o.temp,a), n=a-t; o.temp-=t; o.hp=Math.max(0,was-n); if(o.hp>0||n<=0) return;
+ const d=deathOf(o.death), left=was>0?n-was:n; if((opt&&opt.fin)||left>=max) d.f=3; else if(was<=0&&d.f<3){ d.s=0; d.f=Math.min(3,d.f+(opt&&opt.crit?2:1)); }
+ o.death=d; if(!o.conds.includes("Unconscious")) o.conds.push("Unconscious");
+}
+function mend(o,a,max){ const was=o.hp; o.hp=Math.min(max,o.hp+a); if(was<=0&&o.hp>0){ o.death=D0(); o.conds=o.conds.filter(c=>c!=="Unconscious"); } }
+function slay(o){ o.hp=0; o.temp=0; o.death={s:0,f:3}; if(!o.conds.includes("Unconscious")) o.conds.push("Unconscious"); }
 function applyReq(o,r,max){
  const a=Math.max(0,Math.floor(+r.amt||0));
- if(r.k==="dmg"){ const t=Math.min(o.temp,a); o.temp-=t; o.hp=Math.max(0,o.hp-(a-t)); }
- else if(r.k==="heal") o.hp=Math.min(max,o.hp+a);
+ if(r.k==="dmg") hurt(o,a,max,r);
+ else if(r.k==="heal") mend(o,a,max);
+ else if(r.k==="kill") slay(o);
  else if(r.k==="temp") o.temp=Math.max(o.temp,a);
  else if(r.k==="cond"&&CONDITIONS.some(([n])=>n===r.c)){ const i=o.conds.indexOf(r.c); if(r.on&&i<0) o.conds.push(r.c); if(!r.on&&i>=0) o.conds.splice(i,1); }
- else if(r.k==="adj"){ o.hp=Math.max(0,Math.min(max,o.hp+(+r.hp||0))); o.temp=Math.max(0,o.temp+(+r.temp||0)); (r.on||[]).forEach(c=>{ if(CONDITIONS.some(([n])=>n===c)&&!o.conds.includes(c)) o.conds.push(c); }); (r.off||[]).forEach(c=>{ const i=o.conds.indexOf(c); if(i>=0) o.conds.splice(i,1); }); }
+ else if(r.k==="adj"){ o.hp=Math.max(0,Math.min(max,o.hp+(+r.hp||0))); o.temp=Math.max(0,o.temp+(+r.temp||0)); (r.on||[]).forEach(c=>{ if(CONDITIONS.some(([n])=>n===c)&&!o.conds.includes(c)) o.conds.push(c); }); (r.off||[]).forEach(c=>{ const i=o.conds.indexOf(c); if(i>=0) o.conds.splice(i,1); }); if(r.death) o.death=deathOf(r.death); }
  else if(r.k==="set"){ o.hp=Math.max(0,Math.min(max,+r.hp||0)); o.temp=Math.max(0,+r.temp||0); o.conds=(Array.isArray(r.conds)?r.conds:[]).filter(x=>CONDITIONS.some(([n])=>n===x)); }
  if(o.hp>0) o.death={s:0,f:0};
  return o;
@@ -76,7 +87,7 @@ const hostReady=()=>hostState==="open"||relayUp();
 function hostData(conn,m){
  if(!m||typeof m!=="object") return;
  const h=hostConns.get(conn.peer);
- if(/^(init|endturn|atk|save|dmg|cond|use|contest)$/.test(m.t)){ if(typeof tableHost==="function") tableHost(conn,m); return; }
+ if(/^(init|endturn|atk|save|dmg|cond|use|contest|fate)$/.test(m.t)){ if(typeof tableHost==="function") tableHost(conn,m); return; }
  if(m.t==="alive"){ const cp=(DB.dm.copies||{})[m.cid]; if(cp){ cp.seen=Date.now(); cp.peer=conn.peer; hostSendPending(m.cid); } campLast=Date.now(); return; }
  if(m.t==="state"&&m.p&&typeof m.p==="object"&&m.p.cid){
   const p=m.p, cid=String(p.cid).slice(0,40); if(h) h.cids.add(cid);
@@ -93,7 +104,7 @@ function hostSendPending(cid){
  const pend=out.reqs.filter(r=>r.seq>(copy.done||0)); if(!pend.length) return;
  const h=hostConns.get(copy.peer); if(h&&h.conn.open) try{ h.conn.send({t:"reqs",cid,reqs:pend}); }catch(e){}
 }
-// a request from the DM for a player's character: k is dmg | heal | temp | cond | adj | set
+// a request from the DM for a player's character: k is dmg | heal | kill | temp | cond | adj | set
 function campSend(cid,req,note){
  if(!DB.dm.camp) return toast("Start or resume your campaign first",false);
  DB.dm.out=DB.dm.out||{}; const out=DB.dm.out[cid]=DB.dm.out[cid]||{seq:0,reqs:[]};
@@ -172,10 +183,12 @@ function playerData(code,m){
   const reqs=m.reqs.filter(r=>r&&(+r.seq||0)>(c.camp.done||0)).sort((a,b)=>a.seq-b.seq); if(!reqs.length) return;
   const max=statsFor(c).max; const o={hp:c.hp,temp:c.temp||0,conds:[...(c.conds||[])],death:c.death||{s:0,f:0}};
   reqs.forEach(r=>{ applyReq(o,r,max); if(r.k==="own") applyOwn(c,r.own); });
+  const gone=deathOf(c.death).f<3&&o.hp<=0&&deathOf(o.death).f>=3; if(o.hp<=0) c.conc=null;
   Object.assign(c,o); c.camp.done=reqs[reqs.length-1].seq; c.savedAt=Date.now(); if(S&&S.id===c.id) _D=null;
   persist(); renderAll(); playerSend(c,false,true);
   const notes=reqs.map(r=>String(r.m||"").slice(0,160)).filter(Boolean);
   toast("DM: "+(notes.length>1?notes.length+" updates. Latest: ":"")+(notes[notes.length-1]||"updated "+c.name),false);
+  if(gone) showFx("dead",{title:c.name.split(" ")[0]+" has fallen",sub:notes[notes.length-1]||"",ms:4200});
  }
 }
 function campJoin(code,cid){

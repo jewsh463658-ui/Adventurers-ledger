@@ -204,7 +204,7 @@ nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width
 nav button.on{color:var(--ice)}
 
 .toast{position:fixed;left:50%;bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 90px);transform:translate(-50%,20px);opacity:0;z-index:50;
- background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:700;display:flex;gap:12px;align-items:center;transition:.2s;pointer-events:none;max-width:92vw}
+ background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:700;display:flex;gap:12px;align-items:center;transition:.2s;pointer-events:none;max-width:92vw;width:max-content;max-width:min(88vw,460px)}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .toast button{color:var(--ice2);font-weight:800;text-decoration:underline}
 
@@ -374,22 +374,22 @@ nav .in.n9 button{font-size:10px}
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
 <div class="toast" id="toast"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
-<script src="icons.js?v=20261221f"></script>
-<script src="core.js?v=20261221f"></script>
-<script src="play.js?v=20261221f"></script>
-<script src="spellcast.js?v=20261221f"></script>
-<script src="build.js?v=20261221f"></script>
-<script src="powers.js?v=20261221f"></script>
-<script src="random.js?v=20261221f"></script>
-<script src="dm.js?v=20261221f"></script>
-<script src="monsters.js?v=20261221f"></script>
-<script src="dmfight.js?v=20261221f"></script>
-<script src="lib/peerjs.min.js?v=20261221f"></script>
-<script src="relay.js?v=20261221f"></script>
-<script src="campaign-p2p.js?v=20261221f"></script>
-<script src="table.js?v=20261221f"></script>
-<script src="fx.js?v=20261221f"></script>
+<script src="icons.js?v=20261221g"></script>
+<script src="core.js?v=20261221g"></script>
+<script src="play.js?v=20261221g"></script>
+<script src="spellcast.js?v=20261221g"></script>
+<script src="build.js?v=20261221g"></script>
+<script src="powers.js?v=20261221g"></script>
+<script src="random.js?v=20261221g"></script>
+<script src="dm.js?v=20261221g"></script>
+<script src="monsters.js?v=20261221g"></script>
+<script src="dmfight.js?v=20261221g"></script>
+<script src="lib/peerjs.min.js?v=20261221g"></script>
+<script src="relay.js?v=20261221g"></script>
+<script src="campaign-p2p.js?v=20261221g"></script>
+<script src="table.js?v=20261221g"></script>
+<script src="fx.js?v=20261221g"></script>
 <script>if("serviceWorker" in navigator&&location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
-<script src="tabs.js?v=20261221f"></script>
+<script src="tabs.js?v=20261221g"></script>
 </body>
 </html>

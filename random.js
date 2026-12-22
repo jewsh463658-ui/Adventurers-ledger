@@ -132,7 +132,7 @@ function rollRandom(fromDM,replaceId){
  if(i>=0){ const old=DB.chars[i]; c.id=old.id; DB.chars[i]=c; if(S&&S.id===old.id) S=c; }
  else DB.chars.push(c);
  c.savedAt=Date.now();
- if(fromDM){ if(!DB.dm.list.some(e=>e.cid===c.id)) DB.dm.list.push(dmFromChar(c)); }
+ if(fromDM){ if(!DB.dm.list.some(e=>e.cid===c.id)) DB.dm.list.push(Object.assign(dmFromChar(c),{npc:1})); }
  else useChar(c.id);
  _D=null; persist(); renderAll(); randomResult(c,fromDM);
 }

@@ -14,10 +14,15 @@ const dmFromChar=c=>({id:uid(),cid:c.id,side:"party",init:null,conds:[],note:""}
 const dmChar=e=>e.cid?DB.chars.find(c=>c.id===e.cid):null;
 const svParse=s=>{ const o={}; String(s||"").split(",").forEach(p=>{ const m=p.trim().match(/^([A-Z]{3})\s*([+-]\d+)/i); if(m) o[m[1].toUpperCase()]=+m[2]; }); return o; };
 // one view of an entry, whatever its kind
-function dmView(e){
+// what happens at 0 HP: monsters and NPCs die, characters fall unconscious and make death saves. The DM can switch it (z0)
+const zeroDies=(e,v)=>(e.z0||(v.kind==="npc"||(v.kind==="local"&&e.npc)?"die":"fall"))==="die";
+const isDead=(e,v)=>v.hp<=0&&(!!e.slain||zeroDies(e,v)||deathOf(v.death).f>=3);
+function dmView(e){ const v=dmView0(e); v.dead=isDead(e,v); return v; }
+const downTag=v=>v.hp>0?"":v.dead?"Dead":v.pc&&deathOf(v.death).s>=3?"Stable":v.pc?"Dying":"Knocked out";
+function dmView0(e){
  const c=dmChar(e);
- if(c){ const st=dataReady?statsFor(c):{max:c.hp,ac:"?",init:0,pp:"?",sv:{}}; return {kind:"local",n:c.name,hp:c.hp,max:st.max,temp:c.temp||0,ac:st.ac,initMod:st.init,pp:st.pp,sv:st.sv,line:charLine(c),conds:c.conds||[],pc:true,c}; }
- if(e.rc){ const r=REMOTE[e.rc]||e.cache||{}; return {kind:"remote",n:r.name||"Player",hp:r.hp??0,max:r.max||1,temp:r.temp||0,ac:r.ac??"?",initMod:r.init||0,pp:r.pp??null,sv:r.sv||{},line:(r.line||"")+(r.pending?" \u00b7 "+r.pending+" update"+(r.pending>1?"s":"")+" on the way":"")+(REMOTE[e.rc]||!campDMReady?"":" \u00b7 not in your campaign now"),conds:r.conds||[],pc:true,live:!!REMOTE[e.rc]}; }
+ if(c){ const st=dataReady?statsFor(c):{max:c.hp,ac:"?",init:0,pp:"?",sv:{}}; return {kind:"local",n:c.name,hp:c.hp,max:st.max,temp:c.temp||0,ac:st.ac,initMod:st.init,pp:st.pp,sv:st.sv,line:charLine(c),conds:c.conds||[],death:c.death,pc:true,c}; }
+ if(e.rc){ const r=REMOTE[e.rc]||e.cache||{}; return {kind:"remote",n:r.name||"Player",hp:r.hp??0,max:r.max||1,temp:r.temp||0,ac:r.ac??"?",initMod:r.init||0,pp:r.pp??null,sv:r.sv||{},line:(r.line||"")+(r.pending?" \u00b7 "+r.pending+" update"+(r.pending>1?"s":"")+" on the way":"")+(REMOTE[e.rc]||!campDMReady?"":" \u00b7 not in your campaign now"),conds:r.conds||[],death:r.death,pc:true,live:!!REMOTE[e.rc]}; }
  const m=e.stat||(e.mref?MON(e.mref):null);
  const sv={}; if(m){ const p=svParse(m.sv); AB.forEach((a,i)=>sv[a]=p[a]??mod(m.ab[i])); }
  return {kind:"npc",n:e.n,hp:e.hp,max:e.max,temp:e.temp||0,ac:e.ac,initMod:+e.initMod||0,pp:null,sv,line:e.note||"",conds:e.conds||[],pc:false,m};
@@ -28,7 +33,7 @@ function dmOrder(){ return DB.dm.list.map((e,i)=>({e,i,v:dmView(e)})).filter(x=>
 const dmUndo=[]; let dmTouched=null;
 function dmAct(msg,fn){
  dmTouched=[];
- const snap={dm:JSON.stringify({list:DB.dm.list,round:DB.dm.round,cur:DB.dm.cur}),hp:JSON.stringify(DB.chars.map(c=>[c.id,c.hp,c.temp,c.conds,c.death]))};
+ const snap={dm:JSON.stringify({list:DB.dm.list,round:DB.dm.round,cur:DB.dm.cur}),hp:JSON.stringify(DB.chars.map(c=>[c.id,c.hp,c.temp,c.conds,c.death,c.conc]))};
  fn(); snap.remote=dmTouched; dmTouched=null; pilotRefresh();
  dmUndo.push(snap); if(dmUndo.length>30) dmUndo.shift();
  persist(); renderAll(); if(typeof encBroadcast==="function") encBroadcast();
@@ -37,7 +42,7 @@ function dmAct(msg,fn){
 function dmUndoLast(){
  const p=dmUndo.pop(); if(!p) return;
  Object.assign(DB.dm,JSON.parse(p.dm));
- JSON.parse(p.hp).forEach(([id,hp,temp,conds,death])=>{ const c=DB.chars.find(x=>x.id===id); if(c&&(c.hp!==hp||c.temp!==temp||JSON.stringify(c.conds)!==JSON.stringify(conds))){ c.hp=hp; c.temp=temp; c.conds=conds; c.death=death; c.savedAt=Date.now(); } });
+ JSON.parse(p.hp).forEach(([id,hp,temp,conds,death,conc])=>{ const c=DB.chars.find(x=>x.id===id); if(c&&(c.hp!==hp||c.temp!==temp||JSON.stringify(c.conds)!==JSON.stringify(conds)||JSON.stringify(c.death)!==JSON.stringify(death))){ if(hp>0&&c.hp<=0) c.conc=conc; c.hp=hp; c.temp=temp; c.conds=conds; c.death=death; c.savedAt=Date.now(); } });
  (p.remote||[]).forEach(([rc,inv])=>campSend(rc,inv,"The DM undid their last change"));
  if(PIL){ const e=dmEnt(PIL.eid); if(!e) dmSelect(null); else { e.cbt=S.cbt; pilotRefresh(); } }
  _D=null; persist(); renderAll(); if(typeof encBroadcast==="function") encBroadcast(); toast("Undone",false);
@@ -46,17 +51,51 @@ function touchChar(c){ c.savedAt=Date.now(); if(S&&S.id===c.id) _D=null; }
 // change an entry's hp/temp/conditions, whatever its kind. fn(o) edits {hp,temp,conds,death}
 function dmChange(e,fn,note,req){
  const v=dmView(e);
- if(v.kind==="local"){ const c=v.c; const o={hp:c.hp,temp:c.temp||0,conds:[...(c.conds||[])],death:c.death}; fn(o,v); if(o.hp>0) o.death={s:0,f:0}; Object.assign(c,o); touchChar(c); return; }
- if(v.kind==="remote"){ const r=REMOTE[e.rc]||e.cache; if(!r) return; const prev={hp:r.hp,temp:r.temp||0,conds:[...(r.conds||[])]};
+ if(v.kind==="local"){ const c=v.c; const o={hp:c.hp,temp:c.temp||0,conds:[...(c.conds||[])],death:c.death}; fn(o,v); if(o.hp>0) o.death=D0(); else { c.conc=null; if(zeroDies(e,v)) o.death={s:0,f:3}; } Object.assign(c,o); touchChar(c); return; }
+ if(v.kind==="remote"){ const r=REMOTE[e.rc]||e.cache; if(!r) return; const prev={hp:r.hp,temp:r.temp||0,conds:[...(r.conds||[])],death:deathOf(r.death)};
   const o=clone(prev); fn(o,v);
   // what undo would send: the reverse of just this change, so the player's own changes since stay
-  if(dmTouched) dmTouched.push([e.rc,{k:"adj",hp:prev.hp-o.hp,temp:prev.temp-o.temp,on:prev.conds.filter(c=>!o.conds.includes(c)),off:o.conds.filter(c=>!prev.conds.includes(c))}]);
+  if(dmTouched) dmTouched.push([e.rc,{k:"adj",hp:prev.hp-o.hp,temp:prev.temp-o.temp,on:prev.conds.filter(c=>!o.conds.includes(c)),off:o.conds.filter(c=>!prev.conds.includes(c)),death:prev.death}]);
   if(!req) req=Object.assign({k:"set"},o);
   campSend(e.rc,req,note); return; }
- const o={hp:e.hp,temp:e.temp||0,conds:[...(e.conds||[])]}; fn(o,v); Object.assign(e,o);
+ const o={hp:e.hp,temp:e.temp||0,conds:[...(e.conds||[])],death:{s:0,f:e.slain?3:0}}; fn(o,v);
+ if(o.hp<=0&&deathOf(o.death).f>=3) e.slain=true; else delete e.slain;
+ // a dead monster isn't also unconscious
+ if(isDead(e,{kind:"npc",hp:o.hp})&&!v.conds.includes("Unconscious")) o.conds=o.conds.filter(c=>c!=="Unconscious");
+ delete o.death; Object.assign(e,o); if(e.hp<=0){ delete e.conc; delete e.concDC; }
 }
-const dmDamage=(e,a,note)=>{ dmChange(e,o=>{ const t=Math.min(o.temp,a); o.temp-=t; o.hp=Math.max(0,o.hp-(a-t)); },note,{k:"dmg",amt:a}); if(e.conc&&a>0){ if(e.hp<=0){ delete e.conc; delete e.concDC; } else e.concDC=Math.max(e.concDC||0,10,Math.floor(a/2)); } };
-const dmHeal=(e,a,note)=>dmChange(e,(o,v)=>{ o.hp=Math.min(v.max,o.hp+a); },note,{k:"heal",amt:a});
+// opt: crit (two failed death saves if it's down), fin (dropping to 0 HP kills)
+const dmDamage=(e,a,note,opt)=>{ opt=opt||{}; dmChange(e,(o,v)=>{ if(v.kind==="npc"&&o.hp>0){ e.lastHit=a; delete e.fort; } hurt(o,a,v.max,v.kind==="npc"?{}:opt); if(v.kind==="npc"&&v.hp>0) o.death=D0(); },note,Object.assign({k:"dmg",amt:a},opt.crit?{crit:1}:{},opt.fin?{fin:1}:{})); if(e.conc&&a>0) e.concDC=Math.max(e.concDC||0,10,Math.floor(a/2)); };
+const dmKill=(e,note)=>dmChange(e,o=>slay(o),note,{k:"kill"});
+const dmHeal=(e,a,note)=>dmChange(e,(o,v)=>mend(o,a,v.max),note,{k:"heal",amt:a});
+
+// dies at 0 HP, or only falls? Changing it on someone already at 0 HP takes effect at once
+function dmZero(e,z){ const n=dmView(e).n; dmAct(z==="die"?n+" dies at 0 HP":n+(dmView(e).pc?" makes death saves at 0 HP":" is knocked out at 0 HP, not killed"),()=>{ e.z0=z; if(dmView(e).hp<=0) dmChange(e,o=>{ o.death={s:0,f:z==="die"?3:0}; if(z==="fall"&&!o.conds.includes("Unconscious")) o.conds.push("Unconscious"); if(z==="die"&&!e.cid) o.conds=o.conds.filter(c=>c!=="Unconscious"); }); }); }
+// a trait that goes off when this creature drops, if it hasn't been dealt with
+function dieTrait(e,v){ const t=((v.m||{}).tr||[]); if(e.fort) return null; const f=!e.slain&&t.find(x=>/^Undead Fortitude/i.test(x.n)); return f||t.find(x=>/^Death (Burst|Throes)/i.test(x.n))||null; }
+
+// ----- spells that act on current HP with no damage roll -----
+// each looks at the target and says what happens to it: kill, conds, or raise (HP it comes back with)
+const FATE={
+ "Power Word Kill":v=>v.hp<=100?{kill:1}:null,
+ "Power Word Stun":v=>v.hp<=150?{conds:["Stunned"]}:null,
+ "Divine Word":v=>v.hp<=20?{kill:1}:v.hp<=30?{conds:["Blinded","Deafened","Stunned"]}:v.hp<=40?{conds:["Blinded","Deafened"]}:v.hp<=50?{conds:["Deafened"]}:null,
+ "Revivify":()=>({raise:1}),"Raise Dead":()=>({raise:1}),"Resurrection":v=>({raise:v.max}),"True Resurrection":v=>({raise:v.max})};
+const RAISES=["Revivify","Raise Dead","Resurrection","True Resurrection"], fateNow=n=>!!FATE[n]&&n!=="Divine Word"; // Divine Word waits for saves
+function dmFate(ids,spell,by){
+ const f=FATE[spell]; if(!f) return []; const raise=RAISES.includes(spell), jobs=[], res=[];
+ ids.map(dmEnt).filter(Boolean).forEach(t=>{ const v=dmView(t), say=x=>{ res.push({id:t.id,n:v.n,txt:x}); return by+"'s "+spell+": "+x; };
+  if(raise!==v.dead){ say(v.n+(raise?" isn't dead, so nothing happens":" is already dead")); return; }
+  const r=f(v); if(!r){ say(v.n+" has too many hit points, so nothing happens"); return; }
+  if(r.kill){ const m=say(v.n+" dies"); jobs.push(()=>dmKill(t,m)); }
+  else if(r.raise){ const m=say(v.n+" returns to life with "+r.raise+" HP"); jobs.push(()=>dmHeal(t,r.raise,m)); }
+  else { const m=say(v.n+" is "+r.conds.join(", ").toLowerCase()); r.conds.filter(c=>!v.conds.includes(c)).forEach(c=>jobs.push(()=>dmChange(t,o=>{ if(!o.conds.includes(c)) o.conds.push(c); },m,{k:"cond",c,on:true}))); } });
+ const msg=by+"'s "+spell+": "+res.map(r=>r.txt).join("; "); if(jobs.length) dmAct(msg,()=>jobs.forEach(j=>j())); else if(res.length) toast(msg,false);
+ return res;
+}
+// play the death animation for anyone who has just died, however it happened
+let DEADS=null;
+function dmDeaths(){ const now=new Map(dmOrder().map(({e,v})=>[e.id,v.dead])); if(DEADS){ const fell=[]; now.forEach((d,id)=>{ if(d&&DEADS.get(id)===false) fell.push({id,n:dmView(dmEnt(id)).n}); }); DEADS=now; if(fell.length) fxFall(fell); } else DEADS=now; }
 
 // ----- the tab -----
 function renderDM(){
@@ -64,7 +103,7 @@ function renderDM(){
  if(!MONS) loadMons();
  if(DMSEL){ const e=dmEnt(DMSEL); if(!e||!dmCanRun(e)) dmSelect(null); else if(dmView(e).pc&&!PIL) pilotStart(e); }
  $("v-play").innerHTML=""; // the combat card can sit here too, and ids must stay unique
- const ord=dmOrder();
+ const ord=dmOrder(); dmDeaths();
  let h='<div class="card"><div class="row"><h2 class="sp">Encounter</h2>'+(dm.round?'<span class="tag">Round '+dm.round+'</span>':'')+'</div>';
  if(!ord.length) h+='<p class="sm mut" style="margin:8px 0 0">Track your party, other players and monsters in one list: hit points, AC, conditions and turn order. Add your party, then add monsters from the list below.</p>';
  else {
@@ -74,7 +113,7 @@ function renderDM(){
    h+='<p class="sm mut" style="margin:0 0 8px">'+(dm.lock?'Players\' apps are locked to combat. ':'')+(wait.length?'Waiting on initiative from '+esc(wait.join(", "))+'.':'Everyone has initiative.')+'</p>'; }
   h+='<p class="sm mut" style="margin:0 0 8px">Tap a creature to run it. Characters a connected player is running open their details instead.</p>';
   h+=ord.map(({e,v})=>{ const on=dm.cur===e.id, down=v.hp<=0, pct=Math.max(0,Math.min(100,v.max?v.hp/v.max*100:0));
-   const sel=DMSEL===e.id, held=dmHeld(e,v); return '<button class="dmrow'+(sel?' sel':'')+(on?' on':'')+(down?' down':'')+' s-'+esc(e.side||"foe")+'" data-dme="'+e.id+'"'+(held?'':' aria-expanded="'+sel+'"')+'><span class="ini">'+(e.init??'\u2013')+'</span><span class="sp"><b>'+esc(v.n)+(v.kind==="remote"?' <span class="tag">'+(held?'Player':'Player away')+'</span>':'')+(on?' <span class="tag">Turn</span>':'')+'</b><small>AC '+esc(String(v.ac))+(v.pp!=null?' \u00b7 PP '+v.pp:'')+(v.conds.length?' \u00b7 <span class="ctr">'+esc(v.conds.join(", "))+'</span>':'')+((e.tags||[]).length?' \u00b7 '+esc(e.tags.join(", ")):'')+(e.conc?' \u00b7 concentrating':'')+(v.line?' \u00b7 '+esc(v.line):'')+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp"><b>'+v.hp+(v.temp?'<em>+'+v.temp+'</em>':'')+'</b><small>of '+v.max+'</small></span></button>'+(sel?dmPanel(e,v):''); }).join("");
+   const sel=DMSEL===e.id, held=dmHeld(e,v); return '<button class="dmrow'+(sel?' sel':'')+(on?' on':'')+(down?' down':'')+(v.dead?' dead':'')+fellCls(e.id,v.dead)+' s-'+esc(e.side||"foe")+'" data-dme="'+e.id+'"'+fellAt(e.id)+(held?'':' aria-expanded="'+sel+'"')+'><span class="ini">'+(e.init??'\u2013')+'</span><span class="sp"><b>'+esc(v.n)+(v.kind==="remote"?' <span class="tag">'+(held?'Player':'Player away')+'</span>':'')+(on?' <span class="tag">Turn</span>':'')+(down?' <span class="tag dtag">'+downTag(v)+'</span>':'')+'</b><small>AC '+esc(String(v.ac))+(v.pp!=null?' \u00b7 PP '+v.pp:'')+(v.conds.length?' \u00b7 <span class="ctr">'+esc(v.conds.join(", "))+'</span>':'')+((e.tags||[]).length?' \u00b7 '+esc(e.tags.join(", ")):'')+(e.conc?' \u00b7 concentrating':'')+(v.dead&&dieTrait(e,v)?' \u00b7 <span class="ctr">'+esc(dieTrait(e,v).n)+': tap to resolve</span>':'')+(v.line?' \u00b7 '+esc(v.line):'')+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp"><b>'+v.hp+(v.temp?'<em>+'+v.temp+'</em>':'')+'</b><small>of '+v.max+'</small></span></button>'+(sel?dmPanel(e,v):''); }).join("");
  }
  h+='<div class="acts"><button class="btn sm" id="dmParty">Add party</button><button class="btn sm" id="dmNpc">Quick NPC</button><button class="btn sm" id="dmRand">Random character</button><button class="btn sm" id="dmRandM">Random monsters</button>'+(ord.some(x=>x.v.kind==="npc")?'<button class="btn sm red" id="dmClear">Clear NPCs</button>':'')+'</div></div>';
  h+=monCard();
@@ -158,6 +197,7 @@ function openDMEntry(id,amt){
  h+='<div class="grid g3" style="margin:8px 0"><button class="btn red" id="deDmg">Damage</button><button class="btn" id="deHeal">Heal</button><button class="btn" id="deTemp">Temp HP</button></div>';
  if(dmCanRun(e,v)) h+='<div class="acts"><button class="btn pri" id="deRun" style="flex:1">Combat options</button>'+(v.m?'<button class="btn" id="deStat">Stat block</button>':'')+'</div>';
  h+='<div class="f2"><label class="fld"><span>Initiative</span><input class="in" id="deInit" type="number" inputmode="numeric" value="'+(e.init??"")+'" placeholder="Roll or type"></label><div class="fld"><span>&nbsp;</span><button class="btn" id="deRoll" style="width:100%">Roll d20 '+sg(v.initMod)+'</button></div></div>';
+ if(v.kind!=="remote") h+='<div class="fld"><span>At 0 HP</span><div class="seg" id="deZero">'+[["die","Dies"],["fall",v.pc?"Makes death saves":"Knocked out"]].map(([k,l])=>'<button data-v="'+k+'" class="'+((zeroDies(e,v)?"die":"fall")===k?'on':'')+'">'+l+'</button>').join("")+'</div></div>';
  h+='<h3 style="margin-top:6px">Conditions</h3><div class="cond" style="margin-top:6px">'+CONDITIONS.map(([c])=>'<button class="chip'+(v.conds.includes(c)?' on':'')+'" data-dec="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>';
  h+='<div class="acts">'+(v.kind==="local"?'<button class="btn" id="dePlay">Open sheet</button>':v.kind==="remote"?'<button class="btn" id="deSheet">View sheet</button>':v.kind==="npc"?'<button class="btn" id="deEdit">Edit</button><button class="btn" id="deCopy">Copy</button>':'')+'<button class="btn red" id="deDel">Remove</button><button class="btn pri" id="deDone" style="margin-left:auto">Done</button></div>';
  openSheet(h);
@@ -171,6 +211,7 @@ function openDMEntry(id,amt){
  document.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>{ const c=b.dataset.dec, on=v.conds.includes(c);
   dmAct(v.n+(on?" is no longer ":" is now ")+c.toLowerCase(),()=>dmChange(e,o=>{ const i=o.conds.indexOf(c); if(i>=0) o.conds.splice(i,1); else o.conds.push(c); },v.n+(on?" is no longer ":" is now ")+c.toLowerCase(),{k:"cond",c,on:!on}));
   reopen(()=>openDMEntry(id,$("deAmt")&&$("deAmt").value)); });
+ document.querySelectorAll("#deZero button").forEach(b=>b.onclick=()=>{ dmZero(e,b.dataset.v); reopen(()=>openDMEntry(id)); });
  if($("deRun")) $("deRun").onclick=()=>{ closeSheet(); dmSelect(id); go("dm"); };
  if($("deStat")) $("deStat").onclick=()=>openMonster(v.m.n,{m:v.m,back:()=>openDMEntry(id)});
  $("deDel").onclick=()=>{ dmAct("Removed "+v.n,()=>{ DB.dm.list=DB.dm.list.filter(x=>x.id!==id); if(DB.dm.cur===id) DB.dm.cur=null; }); closeSheet(); };
@@ -187,10 +228,10 @@ function openDMInit(){
 }
 function dmNextTurn(){
  const o=dmOrder(); if(!o.length) return;
- const alive=o.filter(x=>x.v.pc||x.v.hp>0); const list=alive.length?alive:o;
- let i=list.findIndex(x=>x.e.id===DB.dm.cur), round=DB.dm.round||1;
- i++; if(i>=list.length){ i=0; round++; }
- const nx=list[i];
+ // the next one who can still act: the dead, and monsters at 0 HP, are passed over. A dying character still gets a turn
+ const up=x=>!x.v.dead&&(x.v.pc||x.v.hp>0), any=o.some(up), at=o.findIndex(x=>x.e.id===DB.dm.cur); let k=at, round=DB.dm.round||1;
+ do{ k++; if(k>=o.length){ k=0; round++; } }while(any&&!up(o[k]));
+ const nx=o[k];
  let notes=[]; if(PIL) pilotStop(); DMSEL=null;
  dmAct("",()=>{ DB.dm.cur=nx.e.id; const nr=round!==DB.dm.round; DB.dm.round=round; notes=dmTurnStart(nx.e); if(nr) notes.unshift("round "+round); });
  // whoever the DM is running opens by itself; a connected player's turn doesn't

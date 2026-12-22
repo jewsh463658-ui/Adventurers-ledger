@@ -56,7 +56,28 @@
 @keyframes fxbeat{0%{transform:scale(.6);opacity:0}30%{transform:scale(1.15);opacity:1}45%{transform:scale(.95)}60%{transform:scale(1.1)}100%{transform:none}}
 @keyframes fxspin{to{transform:rotate(360deg)}}
 @keyframes fxshake{0%,100%{transform:none}20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
-@media (prefers-reduced-motion:reduce){#fx *{animation:none!important}}`;
+/* someone in the encounter dies: a small skull over the screen, and their row falls */
+.fall{position:fixed;left:50%;top:22%;z-index:150;width:max-content;max-width:86vw;transform:translateX(-50%);pointer-events:none;text-align:center;padding:16px 26px 14px;border-radius:20px;background:rgba(18,8,12,.9);box-shadow:0 14px 40px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,106,91,.4);color:#fff;animation:fallin 2.3s ease both}
+.fall .sk{position:relative;width:84px;height:84px;margin:0 auto 4px}
+.fall svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fall .l{clip-path:polygon(-20% -20%,56% -20%,46% 28%,55% 50%,45% 72%,52% 130%,-20% 130%);animation:fallL .75s 1.05s cubic-bezier(.5,0,.8,.4) both}
+.fall .r{clip-path:polygon(56% -20%,120% -20%,120% 130%,52% 130%,45% 72%,55% 50%,46% 28%);animation:fallR .75s 1.05s cubic-bezier(.5,0,.8,.4) both}
+.fall .sk{animation:fallsk .5s cubic-bezier(.2,1.5,.4,1) both}
+.fall i{position:absolute;left:50%;top:55%;width:6px;height:6px;border-radius:50%;background:#d8cfcf;opacity:0;animation:falld .8s 1.1s ease-out both}
+.fall b{display:block;font:700 21px/1.2 Cinzel,Georgia,serif;overflow-wrap:anywhere}.fall span{font-size:15px;color:rgba(255,255,255,.8)}
+@keyframes fallin{0%{opacity:0}8%,84%{opacity:1}100%{opacity:0}}
+@keyframes fallsk{0%{transform:translateY(-46px) scale(1.5);opacity:0}100%{transform:none;opacity:1}}
+@keyframes fallL{100%{transform:translate(-20px,34px) rotate(-28deg);opacity:0}}
+@keyframes fallR{100%{transform:translate(20px,34px) rotate(28deg);opacity:0}}
+@keyframes falld{0%{opacity:.9;transform:none}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(.4)}}
+.dmrow.dead{opacity:.62;filter:grayscale(1)}
+.dmrow.dead b:first-child{text-decoration:line-through;text-decoration-thickness:2px}.dmrow.dead .tag,.dmrow.dead .hp b{text-decoration:none;display:inline-block}
+.dmrow .dtag{color:var(--ember);border-color:var(--ember)}
+.dmrow.fell{animation:rowfall 1.1s ease-in-out both;transform-origin:0 100%}
+@keyframes rowfall{0%{opacity:1;filter:none;background:var(--ember)}10%{transform:translateX(-7px)}20%{transform:translateX(6px)}30%{transform:translateX(-4px)}42%{transform:none;opacity:1;filter:none}70%{transform:rotate(2.6deg) translateY(5px);opacity:.75;filter:grayscale(1)}84%{transform:rotate(-.6deg)}100%{transform:none;opacity:.62;filter:grayscale(1)}}
+.downbox{margin-top:10px;padding:11px 12px;border-radius:12px;border:1px solid var(--ember);background:var(--card2)}
+.downbox>b{color:var(--ember);font-size:18px}
+@media (prefers-reduced-motion:reduce){#fx *,.fall,.fall *,.dmrow.fell{animation:none!important}.fall i{display:none}}`;
  const st=document.createElement("style"); st.textContent=css; document.head.appendChild(st);
 })();
 const FX_ART={
@@ -91,4 +112,23 @@ function fxDeathSave(nat,d){
  if(d.s>=3) return showFx("stable",{title:"Stable",sub:name+" is unconscious but no longer dying.",pips,ms:3000});
  if(nat>=10) return showFx("ok",{title:"Success",sub:"Holding on: "+d.s+" of 3.",pips,ms:2200});
  return showFx("fail",{title:"Failure",sub:"Slipping away: "+d.f+" of 3.",pips,ms:2200});
+}
+
+// ----- a creature in the encounter dies -----
+const FELL={}, FELL_MS=1100;
+const fellOn=id=>FELL[id]&&Date.now()-FELL[id]<FELL_MS;
+const fellCls=(id,dead)=>{ if(!dead) delete FELL[id]; return fellOn(id)?" fell":""; }, fellAt=id=>fellOn(id)?' style="animation-delay:-'+(Date.now()-FELL[id])+'ms"':""; // a redraw picks the animation up where it was
+let fallQ=[];
+function fxFall(list){
+ list.forEach(x=>fellRow(x.id)); fallQ.push(...list.map(x=>x.n)); if(fallQ.length>list.length) return;
+ setTimeout(()=>{ const n=fallQ; fallQ=[]; document.querySelectorAll(".fall").forEach(x=>x.remove());
+  const el=document.createElement("div"), sk=FX_ART.fail.replace('class="art"','class="@"'); el.className="fall"; el.setAttribute("role","status");
+  el.innerHTML='<div class="sk">'+sk.replace("@","l")+sk.replace("@","r")+Array.from({length:9},(_,i)=>'<i style="--x:'+Math.round(Math.cos(i*.7)*58)+'px;--y:'+Math.round(Math.sin(i*.7)*34+18)+'px"></i>').join("")+'</div><b>'+esc(n.length>3?n.length+" creatures":n.join(", "))+'</b><span>Defeated</span>';
+  document.body.appendChild(el); try{ navigator.vibrate&&navigator.vibrate([40,60,120]); }catch(e){} setTimeout(()=>el.remove(),2300); },60);
+}
+// the row falls once nothing is covering it
+function fellRow(id,n=0){
+ if($("sheet").classList.contains("on")){ if(n<300) setTimeout(()=>fellRow(id,n+1),200); return; }
+ if(!(dmEnt(id)?dmView(dmEnt(id)).dead:((tblEnc()||{list:[]}).list.find(x=>x.id===id)||{}).dead)) return; // already back up
+ FELL[id]=Date.now(); document.querySelectorAll('[data-dme="'+id+'"],[data-etg="'+id+'"]').forEach(r=>r.classList.add("fell"));
 }

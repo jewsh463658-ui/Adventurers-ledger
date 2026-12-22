@@ -44,14 +44,14 @@ function pilotStop(){
 // take HP and conditions from the encounter after something there changed them
 function pilotRefresh(){
  if(!PIL||!PIL.remote||!S) return; const e=dmEnt(PIL.eid); if(!e) return; const v=dmView(e);
- S.hp=v.hp; S.temp=v.temp; S.conds=[...v.conds]; PIL.base={hp:S.hp,temp:S.temp||0,conds:[...S.conds],own:JSON.stringify(ownState(S))}; _D=null;
+ S.hp=v.hp; S.temp=v.temp; S.conds=[...v.conds]; S.death=deathOf(v.death); if(S.hp<=0) S.conc=null; PIL.base={death:JSON.stringify(S.death),hp:S.hp,temp:S.temp||0,conds:[...S.conds],own:JSON.stringify(ownState(S))}; _D=null;
 }
 // send what the DM did with an absent player's character to that player's app
 function pilotSync(){
  if(!PIL||!PIL.remote||!S||S.id!==PIL.id||!PIL.base) return; const b=PIL.base, rc=PIL.id, note="Your DM played "+S.name+" while you were away";
- const now={hp:S.hp,temp:S.temp||0,conds:[...(S.conds||[])],own:JSON.stringify(ownState(S))}, on=now.conds.filter(c=>!b.conds.includes(c)), off=b.conds.filter(c=>!now.conds.includes(c));
- const hp=now.hp-b.hp, temp=now.temp-b.temp, ownCh=now.own!==b.own; PIL.base=now;
- if(hp||temp||on.length||off.length) campSend(rc,{k:"adj",hp,temp,on,off},note);
+ const now={death:JSON.stringify(deathOf(S.death)),hp:S.hp,temp:S.temp||0,conds:[...(S.conds||[])],own:JSON.stringify(ownState(S))}, on=now.conds.filter(c=>!b.conds.includes(c)), off=b.conds.filter(c=>!now.conds.includes(c));
+ const hp=now.hp-b.hp, temp=now.temp-b.temp, ownCh=now.own!==b.own, dth=now.death!==b.death; PIL.base=now;
+ if(hp||temp||on.length||off.length||dth) campSend(rc,Object.assign({k:"adj",hp,temp,on,off},dth?{death:deathOf(S.death)}:{}),note);
  if(ownCh){ const out=(DB.dm.out||{})[rc]; if(out) out.reqs=out.reqs.filter(r=>r.k!=="own"); campSend(rc,{k:"own",own:JSON.parse(now.own)},note); }
 }
 const pilConn={send:m=>setTimeout(()=>tablePlayer(null,m),40)};
@@ -126,6 +126,7 @@ function spellAct(v,sc,s,lv){
   if(q.atk){ a.hit=sc.atk; a.count=beams(sp,q,lv); } else if(q.save){ a.dc=[q.save,sc.dc]; a.half=!!q.half; }
   else if(q.dmg||q.heal||q.temp){ const key=q.dmg?"dmg":q.heal?"heal":"temp", d=scaleDice(sp,q,lv,key), n=q.count&&!a.count?beams(sp,q,lv):1, flat=(d.flat+(q.mod?sc.mod:0))*n; const t=d.groups.map(g=>g.n*n+"d"+g.s).join("+")+(flat?(flat>0?"+":"")+flat:""); if(key==="dmg") (a.dmg=a.dmg||[]).push([t,q.type||""]); else a[key]=t; }
  }); const nd=spellNeed(sp,lv); a.need=s.self?"":nd.t; a.max=nd.max; a.help=nd.side==="ally"; } finally{ CLV=keep; }
+ if(fateNow(sp.n)&&!RAISES.includes(sp.n)){ delete a.dc; a.fate=sp.n; a.need="one"; a.conds=[]; a.conc=sp.conc; return a; }
  a.conds=a.dc?txtConds("be "+(spellCond(sp)||"")).slice(0,1):[]; a.conc=sp.conc; return a;
 }
 
@@ -135,8 +136,10 @@ function dmPanel(e,v){
  if(v.pc){
   if(!PIL||PIL.eid!==e.id) return h+'<p class="sm mut">Loading\u2026</p></div>';
   if(PIL.remote) h+='<p class="sm" style="margin:8px 0 0">'+esc(v.n)+'\'s player isn\'t connected, so you\'re running the character. Slots, uses and HP go to their app when they\'re back.</p>';
+  if(v.hp<=0){ const d=deathOf(v.death); return h+'<div class="downbox"><b>'+(v.dead?'Dead':d.s>=3?'Stable at 0 HP':'Down and dying')+'</b><p class="sm" style="margin:2px 0 8px">'+(v.dead?'Healing here brings '+esc(v.n)+' back.':'Death saves: '+d.s+' passed, '+d.f+' failed.')+'</p>'+(v.dead||d.s>=3?'':'<button class="btn sm pri" id="dpDS">Roll death save</button>')+(DB.dm.cur===e.id&&DB.dm.fight?'<button class="btn sm" id="dpNext" style="margin-left:6px">End turn</button>':'')+'</div></div>'; }
   return h+combatCard()+'</div>';
  }
+ if(v.hp<=0) return h+dmDownBox(e,v)+'</div>';
  const L=monList(e,v), eco=ecoOf(e), sc=monSpells(v), m=v.m, multi=m&&(m.act||[]).find(a=>/^Multiattack/i.test(a.n)), hasLeg=L.some(q=>q.g==="Legendary actions");
  const pill=(k,l,t,u)=>'<button class="rsc'+(u?' used':'')+'" data-deco="'+k+'" aria-pressed="'+!!u+'"><b>'+l+'</b><small>'+t+'</small></button>';
  h+='<div class="rscs" style="margin-top:10px;grid-template-columns:repeat('+(hasLeg?4:3)+',minmax(0,1fr))">'+pill("a","Action",eco.a?'Used':'Ready',eco.a)+pill("b","Bonus",eco.b?'Used':'Ready',eco.b)+pill("r","Reaction",eco.r?'Used':'Ready',eco.r)+(hasLeg?pill("l","Legendary",Math.max(0,3-eco.l)+' of 3 left',eco.l>=3):'')+'</div>';
@@ -155,15 +158,23 @@ function dmPanel(e,v){
  h+='<div class="acts">'+(m?'<button class="btn sm" id="dpStat">Stat block</button>':'')+(DB.dm.cur===e.id&&DB.dm.fight?'<button class="btn sm pri" id="dpNext" style="margin-left:auto">End turn</button>':'')+'</div>';
  return h+'</div>';
 }
+// a monster at 0 HP: what goes off when it drops, and whether it's dead or only out cold
+function dmDownBox(e,v){
+ const t=dieTrait(e,v), f=t&&/^Undead Fortitude/i.test(t.n), k=t&&!f&&monList(e,v).find(q=>q.g==="Traits"&&q.a.n===t.n), dc=5+(e.lastHit||0);
+ return '<div class="downbox"><b>'+(v.dead?'Dead':'Knocked out')+'</b>'+(t?'<p class="sm" style="margin:4px 0 8px"><b>'+esc(t.n)+'.</b> '+esc(t.x)+'</p><div class="acts" style="margin:0 0 8px">'+(f?'<button class="btn sm pri" id="dpFort" data-dc="'+dc+'">CON save, DC '+dc+'</button>':(k?'<button class="btn sm pri" data-dmact="'+esc(k.key)+'">'+esc(t.n)+'</button>':'')+'')+'<button class="btn sm" id="dpFortX">'+(f?'Radiant or a crit: no save':'Done with it')+'</button></div>':'<p class="sm" style="margin:2px 0 8px">Turns skip it. Healing brings it back.</p>')+
+ '<div class="acts" style="margin:0"><button class="btn sm" id="dpZero">'+(v.dead?'Only knocked out':'It\'s dead')+'</button>'+(v.m?'<button class="btn sm" id="dpStat">Stat block</button>':'')+(DB.dm.cur===e.id&&DB.dm.fight?'<button class="btn sm pri" id="dpNext" style="margin-left:auto">End turn</button>':'')+'</div></div>';
+}
 function bindDmPanel(){
  const e=DMSEL&&dmEnt(DMSEL); if(!e||!$("dmPanel")) return; const v=dmView(e), id=e.id, root=$("dmPanel"), all=(q,f)=>root.querySelectorAll("["+q+"]").forEach(b=>b.onclick=()=>f(b.getAttribute(q)));
  const hp=(fn,msg)=>{ const a=Math.max(0,parseInt($("dpAmt").value,10)||0); if(!a) return toast("Type an amount first",false); $("dpAmt").blur(); dmAct(msg(a),()=>fn(e,a,msg(a))); };
  $("dpDmg").onclick=()=>hp(dmDamage,a=>v.n+" takes "+a+" damage"); $("dpHeal").onclick=()=>hp(dmHeal,a=>v.n+" heals "+a); $("dpMore").onclick=()=>openDMEntry(id);
- if(v.pc){ bindCombat(); return; }
+ if(v.pc){ bindCombat(); if($("dpDS")) $("dpDS").onclick=deathSave; if($("dpNext")) $("dpNext").onclick=dmNextTurn; return; }
  const q=(i,f)=>{ if($(i)) $(i).onclick=f; };
  all("data-deco",k=>dmAct("",()=>{ const c=ecoOf(e); c[k]=k==="l"?(c.l>=3?0:c.l+1):c[k]?0:1; e.eco=c; }));
  all("data-dmact",k=>runAct(id,k)); all("data-dstd",x=>dmStd(id,x)); all("data-dgr",c=>dmGrapple(id,c));
  q("dpAdd",()=>openOwnAct(id)); q("dpStat",()=>openMonster(v.m.n,{m:v.m,back:closeSheet})); q("dpNext",dmNextTurn);
+ q("dpZero",()=>dmZero(e,v.dead?"fall":"die")); q("dpFortX",()=>dmAct("",()=>{ e.fort=1; }));
+ q("dpFort",()=>{ const dc=+$("dpFort").dataset.dc, r=rnd(20)+(+v.sv.CON||0), ok=r>=dc; dmAct(v.n+" rolls "+r+" vs DC "+dc+(ok?": it stays up with 1 HP":": it stays dead"),()=>{ e.fort=1; if(ok) dmHeal(e,1); }); });
  q("dpConX",()=>dmAct(v.n+" stops concentrating",()=>{ delete e.conc; delete e.concDC; }));
  q("dpCon",()=>{ const b=+(v.sv.CON||0), r=rnd(20), ok=r+b>=e.concDC; dmAct(v.n+" rolls "+(r+b)+(ok?" and keeps ":" and loses ")+e.conc,()=>{ delete e.concDC; if(!ok) delete e.conc; }); });
  q("dpLR",()=>dmAct(v.n+" uses Legendary Resistance: the save succeeds",()=>{ e.uses=Object.assign({},e.uses); e.uses.LR=(e.uses.LR||0)+1; }));
@@ -219,7 +230,7 @@ function drawAct(){
 }
 function goAct(e,v,q,a){
  const rows=resolveAct(v,a); MA.res={rows,done:false};
- const names=MA.tg.map(id=>dmEnt(id)).filter(Boolean).map(t=>dmView(t).n).join(", "), quiet=a.hit!=null||rows.length;
+ const names=MA.tg.map(id=>dmEnt(id)).filter(Boolean).map(t=>dmView(t).n).join(", "), quiet=a.hit!=null||rows.length||(a.fate&&MA.tg.length);
  dmAct(quiet?"":v.n+" uses "+q.n+(names?" on "+names:""),()=>{ if(MA.spent) return; MA.spent=true; const c=ecoOf(e);
   if(q.g==="Actions"||q.s) { if(q.s&&/bonus/i.test((q.s.sp||{}).t||"")) c.b=1; else if(q.s&&/reaction/i.test((q.s.sp||{}).t||"")) c.r=1; else c.a=1; } else if(q.g==="Bonus actions") c.b=1; else if(q.g==="Reactions") c.r=1; else if(q.cost) c.l=Math.min(3,c.l+q.cost); e.eco=c;
   if(a.rech&&!q.s){ e.rch=Object.assign({},e.rch); e.rch[rechKey(q.a)]=parseInt(a.rech,10)||6; }
@@ -227,6 +238,7 @@ function goAct(e,v,q,a){
   if(q.s&&q.s.lv){ e.sl=[...(e.sl||[])]; while(e.sl.length<10) e.sl.push(0); e.sl[MA.lv]++; }
   if(a.conc){ e.conc=q.n; delete e.concDC; }
  });
+ if(a.fate&&MA.tg.length){ const ids=MA.tg; MA=null; closeSheet(); dmFate(ids,a.fate,v.n); return; }
  if(!quiet){ MA=null; return closeSheet(); }
  reopen(drawAct);
 }
@@ -266,7 +278,7 @@ function bindRes(e,v,a){
  if($("maSkip")) $("maSkip").onclick=()=>{ R.done="Not applied"; reopen(drawAct); };
  if($("maApply")) $("maApply").onclick=()=>{ const nm=cleanName(a.n), msgs=[], jobs=[];
   R.rows.forEach(r=>{ const t=r.id&&dmEnt(r.id); if(!t) return; const c=r.pick.filter(x=>!dmView(t).conds.includes(x));
-   if(r.amt>0){ const m=r.kind==="heal"?v.n+" heals "+r.n+" for "+r.amt:r.kind==="temp"?v.n+" gives "+r.n+" "+r.amt+" temporary HP":v.n+(a.hit!=null?" "+r.word+" "+r.n+" with "+nm:"'s "+nm+" hits "+r.n)+" for "+r.amt; msgs.push(m); jobs.push(()=>r.kind==="heal"?dmHeal(t,r.amt,m):r.kind==="temp"?dmChange(t,o=>{ o.temp=Math.max(o.temp,r.amt); },m,{k:"temp",amt:r.amt}):dmDamage(t,r.amt,m)); }
+   if(r.amt>0){ const m=r.kind==="heal"?v.n+" heals "+r.n+" for "+r.amt:r.kind==="temp"?v.n+" gives "+r.n+" "+r.amt+" temporary HP":v.n+(a.hit!=null?" "+r.word+" "+r.n+" with "+nm:"'s "+nm+" hits "+r.n)+" for "+r.amt; msgs.push(m); jobs.push(()=>r.kind==="heal"?dmHeal(t,r.amt,m):r.kind==="temp"?dmChange(t,o=>{ o.temp=Math.max(o.temp,r.amt); },m,{k:"temp",amt:r.amt}):dmDamage(t,r.amt,m,{crit:r.word==="crits",fin:nm==="Disintegrate"})); }
    c.forEach(x=>{ const m=r.n+" is "+x.toLowerCase()+" ("+v.n+")"; msgs.push(m); jobs.push(()=>dmChange(t,o=>{ if(!o.conds.includes(x)) o.conds.push(x); },m,{k:"cond",c:x,on:true})); }); });
   R.done="Applied: "+R.rows.filter(r=>r.id&&(r.amt||r.pick.length)).map(r=>r.n+(r.amt?" "+r.amt:"")+(r.pick.length?" "+r.pick.join(", ").toLowerCase():"")).join("; "); dmAct(msgs.join(" \u00b7 "),()=>jobs.forEach(f=>f())); reopen(drawAct); };
 }

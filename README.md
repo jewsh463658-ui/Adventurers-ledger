@@ -17,6 +17,8 @@ A phone app for D&D 5e (2014 rules): build characters, play them at the table, r
 - **Table combat:** the DM taps **Start combat**. Every player sees the encounter (turn order, whose turn, health) and gets asked for initiative. On their turn, players tap Action, Bonus, Reaction or Free to see everything they can do (attacks, spells, class powers, standard actions, potions), pick one, and choose who it affects: the DM's app checks the roll against the target's AC (players never see monster AC), rolls monsters' saving throws, and applies the damage, healing and conditions to its encounter. Grapples and shoves are rolled against the target too. The DM moves turns and rounds, and can lock players' apps to combat (no building, gear, rests or switching characters) until combat ends.
 - **Big moments:** full-screen animations when combat starts and ends, and for death saves (success, failure, natural 1, natural 20, stable, fallen).
 
+- **Death:** monsters and NPCs die at 0 HP; characters fall unconscious and make death saves. Tap a creature's Details to switch that (knock a monster out, or let an NPC make death saves). Turns skip the dead. Power Word Kill, Power Word Stun, Divine Word and the spells that raise the dead check the target's current HP and apply themselves.
+
 ## How playing online works
 
 - It works across phones, tablets and computers in any mix. Devices connect **directly to each other** (WebRTC) when they can; the free PeerJS service only introduces them. Nobody needs an account.

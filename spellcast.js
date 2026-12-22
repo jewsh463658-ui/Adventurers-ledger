@@ -206,6 +206,8 @@ function doCast(s,e,how){
 }
 function startResolve(s,e,lv,mm,tg){
  RV={n:s.n,e,lv,mm:new Set(mm),targets:mm.includes("Twinned")?2:1,atk:{},dmg:{},used:{},tg:pwTB()?[...tg]:[],saves:null,sent:{}};
+ // spells the target's current HP decides: the DM's app knows it, and applies the result
+ if(fateNow(s.n)&&pwTB()&&RV.tg.length){ const n=s.n; tableAsk("fate",{spell:n,targets:RV.tg},x=>{ if(!PIL) toast(n+": "+((x.res||[]).map(r=>r.txt).join("; ")||"no effect"),false); }); RV=null; return closeSheet(); }
  if(!(s.roll||[]).length){ if(pwTB()) tableUse(s.n,RV.tg,""); RV=null; return closeSheet(); }
  openResolve();
  const sv=s.roll.find(q=>q.save); if(sv&&pwTB()&&RV.tg.length&&!s.roll.some(q=>q.atk)) rvAskSave(sv.save);
@@ -252,7 +254,9 @@ function openResolve(){
     (r!=null&&TB&&RV.tg.length?'<div class="row rvl">'+(RV.sent[i]?'<span class="sm good"><b>'+esc(RV.sent[i])+'</b></span>':'<button class="btn sm pri" data-rvsend="'+i+'">'+(key==="temp"?'Give '+r.total+' temp HP to '+esc(RV.tg.map(tblName).join(", ")):key==="heal"?'Heal '+esc(RV.tg.map(tblName).join(", "))+' by '+r.total:'Send damage to '+esc(RV.tg.map(tblName).join(", ")))+'</button>')+'</div>':'')+
     (r!=null&&key==="heal"?'<div class="row rvl"><button class="btn sm" data-me="'+r.total+'">Heal myself by '+r.total+'</button></div>':'')+(r!=null&&key==="temp"?'<div class="row rvl"><button class="btn sm" data-tmp="'+r.total+'">Give myself '+r.total+' temp HP</button></div>':'')+'</div>'; }
  });
- const cd=TB&&RV.saves?spellCond(s):"", cf=cd?RV.saves.filter(x=>!x.ok):[];
+ const fw=TB&&RV.saves&&s.n==="Divine Word"?RV.saves.filter(x=>!x.ok):[];
+ if(fw.length) h+='<div class="rvt">'+(RV.fate?'<p class="sm good" style="margin:0"><b>'+esc(RV.fate)+'</b></p>':'<div class="row"><span class="sp sm">Your DM\'s app checks the current HP of everyone who failed.</span><button class="btn sm pri" id="rvFate">Apply Divine Word</button></div>')+'</div>';
+ const cd=TB&&RV.saves&&s.n!=="Divine Word"?spellCond(s):"", cf=cd?RV.saves.filter(x=>!x.ok):[];
  if(cf.length) h+='<div class="rvt"><div class="row"><span class="sp"><b>'+cd+'</b> <span class="sm mut">if the spell causes it</span></span>'+(RV.condSent?'<b class="sm good">Applied</b>':'<button class="btn sm" id="rvCond">Apply to '+esc(cf.map(x=>x.n).join(", "))+'</button>')+'</div></div>';
  pwBlastNotes(s.n).forEach(x=>h+='<p class="sm mut" style="margin:4px 0">'+esc(x)+'.</p>');
  h+='<div class="acts"><button class="btn pri" id="rvDone" style="margin-left:auto">Done</button></div>';
@@ -268,6 +272,7 @@ function openResolve(){
  $("rvDone").onclick=()=>{ RV=null; closeSheet(); };
  document.querySelectorAll("[data-rvtg]").forEach(b=>b.onclick=()=>{ const id=b.dataset.rvtg, j=RV.tg.indexOf(id); if(j>=0) RV.tg.splice(j,1); else RV.tg.push(id); S.tgt=RV.tg[0]||null; RV.saves=null; reopen(openResolve); });
  document.querySelectorAll("[data-rvsave]").forEach(b=>b.onclick=()=>rvAskSave(b.dataset.rvsave));
+ if($("rvFate")) $("rvFate").onclick=()=>{ const me=RV; me.fate="Checking\u2026"; tableAsk("fate",{spell:s.n,targets:fw.map(x=>x.id)},x=>{ me.fate=(x.res||[]).map(r=>r.txt).join("; "); if(RV===me) reopen(openResolve); }); reopen(openResolve); };
  if($("rvCond")) $("rvCond").onclick=()=>{ const ids=(RV.saves||[]).filter(x=>!x.ok).map(x=>x.id); if(tableSend({t:"cond",targets:ids,c:spellCond(s),on:true,label:s.n})){ RV.condSent=true; reopen(openResolve); } };
  document.querySelectorAll("[data-rvsend]").forEach(b=>b.onclick=()=>rvSend(+b.dataset.rvsend));
 }
@@ -299,7 +304,7 @@ function rvSend(i){
  else if(save){ if(!RV.saves) return toast("Have your DM roll their saves first",false); hits=RV.saves.map(x=>({target:x.id,amt:x.ok?(save.half?Math.floor(r.total/2):0):r.total})).filter(h=>h.amt>0); if(!hits.length){ RV.sent[i]="Everyone saved: no damage"; return reopen(openResolve); } }
  else hits=RV.tg.map(id=>({target:id,amt:r.total}));
  const me=RV; RV.sent[i]="Sending\u2026";
- tableAsk("dmg",{hits,label:s.n,type:heal?"":q.type||""},x=>{ me.sent[i]=(q.temp?"Temp HP: ":heal?"Healed ":"Sent: ")+hits.map(h=>tblName(h.target)+" "+h.amt).join(", "); if(RV===me) reopen(openResolve); });
+ tableAsk("dmg",{hits,label:s.n,type:heal?"":q.type||""},x=>{ me.sent[i]=x.dead&&x.dead.length?"Healing can't bring back the dead":(q.temp?"Temp HP: ":heal?"Healed ":"Sent: ")+hits.map(h=>tblName(h.target)+" "+h.amt).join(", "); if(RV===me) reopen(openResolve); });
  reopen(openResolve);
 }
 function rvEmpower(i,force){

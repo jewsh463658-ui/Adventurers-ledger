@@ -14,11 +14,13 @@ function encSnapshot(){
   list:dmOrder().map(({e,v})=>{ const o={id:e.id,n:v.n,side:e.side||(v.pc?"party":"foe"),init:e.init??null,conds:v.conds||[],pc:!!v.pc};
    if(e.rc) o.cid=e.rc;
    if(v.pc){ o.hp=v.hp; o.max=v.max; o.temp=v.temp||0; }
-   else { o.band=encBand(v.hp,v.max); o.pct=v.hp<=0?0:Math.max(5,Math.min(100,Math.round(v.hp/v.max*10)*10)); }
+   if(v.hp<=0) o.dead=v.dead;
+   if(!v.pc) { o.band=v.dead?"Dead":encBand(v.hp,v.max); o.pct=v.hp<=0?0:Math.max(5,Math.min(100,Math.round(v.hp/v.max*10)*10)); }
    return o; })};
 }
 let encLastSent="";
 function encBroadcast(force){
+ dmDeaths();
  if(typeof hostConns==="undefined"||!DB.dm.camp) return;
  const enc=encSnapshot(), s=JSON.stringify(enc);
  if(!force&&s===encLastSent) return; encLastSent=s;
@@ -64,13 +66,19 @@ function tableHost(conn,m){
   const txt=name+" uses "+lbl+(ts.length?" on "+ts.map(t=>dmView(t).n).join(", "):"")+(info?": "+info:""); toast(txt,false);
   ts.filter(t=>t.rc&&t.rc!==String(m.cid)).forEach(t=>campSend(t.rc,{k:"note"},txt)); return true;
  }
+ // Power Word Kill and the like: no roll, the target's current HP decides
+ if(m.t==="fate"){
+  const spell=String(m.spell||""); if(!FATE[spell]) return true;
+  const res=dmFate((Array.isArray(m.targets)?m.targets:[]).slice(0,12),spell,name); try{ conn.send({t:"fateres",aid:m.aid,res}); }catch(e){} return true;
+ }
  if(m.t==="dmg"){
-  const hits=(Array.isArray(m.hits)?m.hits:[]).slice(0,12).map(h=>({t:dmById(h.target),amt:Math.max(0,Math.min(999,Math.floor(+h.amt||0))),heal:!!h.heal,temp:!!h.temp})).filter(h=>h.t&&h.amt>0);
-  if(!hits.length) return true;
+  let hits=(Array.isArray(m.hits)?m.hits:[]).slice(0,12).map(h=>({t:dmById(h.target),amt:Math.max(0,Math.min(999,Math.floor(+h.amt||0))),heal:!!h.heal,temp:!!h.temp})).filter(h=>h.t&&h.amt>0), dead=hits.filter(h=>(h.heal||h.temp)&&dmView(h.t).dead);
+  if(dead.length){ hits=hits.filter(h=>!dead.includes(h)); if(!hits.length) toast(dead.map(h=>dmView(h.t).n).join(", ")+": healing can't bring back the dead",false); }
+  if(!hits.length){ try{ conn.send({t:"dmgres",aid:m.aid,res:[],dead:dead.map(h=>dmView(h.t).n)}); }catch(e){} return true; }
   const lbl=String(m.label||"").slice(0,40), typ=String(m.type||"").slice(0,20);
   const notes=hits.map(h=>{ const n=dmView(h.t).n; return h.temp?name+" gives "+n+" "+h.amt+" temporary HP":h.heal?name+" heals "+n+" for "+h.amt:name+(lbl?"'s "+lbl:"")+" deals "+h.amt+(typ?" "+typ:"")+" damage to "+n; });
-  dmAct(notes.join(" \u00b7 "),()=>hits.forEach((h,i)=>{ if(h.temp) dmChange(h.t,o=>{ o.temp=Math.max(o.temp,h.amt); },notes[i],{k:"temp",amt:h.amt}); else if(h.heal) dmHeal(h.t,h.amt,notes[i]); else dmDamage(h.t,h.amt,notes[i]); }));
-  try{ conn.send({t:"dmgres",aid:m.aid,res:hits.map(h=>{ const v=dmView(h.t); return {n:v.n,hp:v.pc?v.hp:null,band:v.pc?null:encBand(v.hp,v.max)}; })}); }catch(e){}
+  dmAct(notes.join(" \u00b7 "),()=>hits.forEach((h,i)=>{ if(h.temp) dmChange(h.t,o=>{ o.temp=Math.max(o.temp,h.amt); },notes[i],{k:"temp",amt:h.amt}); else if(h.heal) dmHeal(h.t,h.amt,notes[i]); else dmDamage(h.t,h.amt,notes[i],{fin:lbl==="Disintegrate"}); }));
+  try{ conn.send({t:"dmgres",aid:m.aid,res:hits.map(h=>{ const v=dmView(h.t); return {n:v.n,hp:v.pc?v.hp:null,band:v.pc?null:v.dead?"Dead":encBand(v.hp,v.max)}; })}); }catch(e){}
   return true;
  }
  return false;
@@ -111,12 +119,13 @@ function tableSend(m){ if(PIL) return pilotSend(m); const code=tblCode(); const 
 function tableAsk(t,m,fn){ const aid=++TBL.n+"-"+Date.now(); TBL.wait[aid]=fn; if(!tableSend(Object.assign({t,aid},m))){ delete TBL.wait[aid]; return false; } setTimeout(()=>{ if(TBL.wait[aid]){ delete TBL.wait[aid]; toast("The DM's app didn't answer. Try again in a moment.",false); } },10000); return true; }
 function tablePlayer(code,m){
  if(m.t==="enc"&&m.enc&&Array.isArray(m.enc.list)){ const prev=ENC[code]; ENC[code]=m.enc; tableSync(code,prev); return true; }
- if(/^(atkres|saveres|dmgres|contres)$/.test(m.t)){ const f=TBL.wait[m.aid]; if(f){ delete TBL.wait[m.aid]; f(m); } return true; }
+ if(/^(atkres|saveres|dmgres|contres|fateres)$/.test(m.t)){ const f=TBL.wait[m.aid]; if(f){ delete TBL.wait[m.aid]; f(m); } return true; }
  return false;
 }
 function tableSync(code,prev){
  const enc=ENC[code]; const same=prev&&JSON.stringify(prev)===JSON.stringify(enc);
  const c=S; if(!c||!c.camp||c.camp.code!==code){ if(!same) tableNav(); return; }
+ if(prev&&prev.on&&enc.on){ const fell=enc.list.filter(x=>x.dead&&x.cid!==c.id&&prev.list.some(y=>y.id===x.id&&!y.dead)); if(fell.length) fxFall(fell); if(c.tgt&&enc.list.some(x=>x.id===c.tgt&&x.dead)) c.tgt=null; }
  const mine=enc.list.find(x=>x.cid===c.id), wasIn=!!(prev&&prev.on&&prev.list.some(x=>x.cid===c.id));
  let changed=false;
  if(enc.on&&mine){
@@ -144,8 +153,8 @@ function encCard(){
  const cur=enc.list.find(x=>x.id===enc.cur);
  let h='<div class="card enc" id="encCard"><div class="row"><h2 class="sp">Encounter</h2>'+(enc.round?'<span class="tag">Round '+enc.round+'</span>':'')+(enc.lock?'<span class="tag">Locked by your DM</span>':'')+'</div>';
  h+='<p class="sm" style="margin:4px 0 8px">'+(!enc.round?'Waiting for the DM to begin round 1.':cur?(cur.id===mine.id?'<b class="good">Your turn.</b> Tap Action, Bonus or Reaction to see everything you can do.':'<b>'+esc(cur.n)+'</b>\'s turn.'):'')+'</p>';
- h+=enc.list.map(x=>{ const me=x.id===mine.id, on=enc.cur===x.id, tg=S.tgt===x.id, pct=x.pc?Math.max(0,Math.min(100,x.max?x.hp/x.max*100:0)):x.pct, down=x.pc?x.hp<=0:x.band==="Down";
-  return '<button class="dmrow'+(on?' on':'')+(tg?' tgt':'')+(down?' down':'')+' s-'+esc(x.side||"foe")+'" data-etg="'+esc(x.id)+'"'+(me?' data-me="1"':'')+'><span class="ini">'+(x.init??'\u2013')+'</span><span class="sp"><b>'+esc(x.n)+(me?' <span class="tag">You</span>':'')+(tg?' <span class="tag">Target</span>':'')+'</b><small>'+(x.conds&&x.conds.length?'<span class="ctr">'+esc(x.conds.join(", "))+'</span>':(x.pc?'':esc(x.band||"")))+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp">'+(x.pc?'<b>'+x.hp+(x.temp?'<em>+'+x.temp+'</em>':'')+'</b><small>of '+x.max+'</small>':'<small>'+esc(x.band||"")+'</small>')+'</span></button>'; }).join("");
+ h+=enc.list.map(x=>{ const me=x.id===mine.id, on=enc.cur===x.id, tg=S.tgt===x.id, pct=x.pc?Math.max(0,Math.min(100,x.max?x.hp/x.max*100:0)):x.pct, down=x.pc?x.hp<=0:!x.pct;
+  return '<button class="dmrow'+(on?' on':'')+(tg?' tgt':'')+(down?' down':'')+(x.dead?' dead':'')+fellCls(x.id,x.dead)+' s-'+esc(x.side||"foe")+'" data-etg="'+esc(x.id)+'"'+fellAt(x.id)+(me?' data-me="1"':'')+'><span class="ini">'+(x.init??'\u2013')+'</span><span class="sp"><b>'+esc(x.n)+(me?' <span class="tag">You</span>':'')+(tg?' <span class="tag">Target</span>':'')+(x.dead?' <span class="tag dtag">Dead</span>':'')+'</b><small>'+(x.conds&&x.conds.length?'<span class="ctr">'+esc(x.conds.join(", "))+'</span>':(x.pc?'':esc(x.band||"")))+'</small><i class="hpb"><i style="width:'+pct+'%"></i></i></span><span class="hp">'+(x.pc?'<b>'+x.hp+(x.temp?'<em>+'+x.temp+'</em>':'')+'</b><small>of '+x.max+'</small>':'<small>'+esc(x.band||"")+'</small>')+'</span></button>'; }).join("");
  h+='<div class="acts">'+(mine.init==null?'<button class="btn sm pri" id="encInit">Roll initiative</button>':'')+(S.tgt?'<button class="btn sm" id="encClr">Clear target</button>':'')+'</div>';
  h+='<p class="sm mut" style="margin:0">Each action asks who it affects. Tap a creature here to set your usual target. Your DM\'s app checks hits against AC and applies the results.</p></div>';
  return h;
@@ -161,4 +170,4 @@ function tblShowWhenRolled(fn){ const go2=()=>{ const st=$("stage"), brk=$("brk"
 // target chips used inside the attack and spell sheets
 function tblTargets(){ const enc=tblEnc(), mine=tblMine(); return enc&&mine?enc.list.filter(x=>x.id!==mine.id):[]; }
 const tblName=id=>{ const x=(tblEnc()||{list:[]}).list.find(y=>y.id===id); return x?x.n:"the target"; };
-function tblChips(sel,attr){ return '<div class="cond" style="margin:4px 0 10px">'+tblTargets().map(x=>'<button class="chip'+(sel.includes(x.id)?' on':'')+'" '+attr+'="'+esc(x.id)+'">'+esc(x.n)+(x.pc?'':' \u00b7 '+esc(x.band||""))+'</button>').join("")+'</div>'; }
+function tblChips(sel,attr){ return '<div class="cond" style="margin:4px 0 10px">'+tblTargets().filter(x=>!x.dead||sel.includes(x.id)).map(x=>'<button class="chip'+(sel.includes(x.id)?' on':'')+'" '+attr+'="'+esc(x.id)+'">'+esc(x.n)+(x.pc?'':' \u00b7 '+esc(x.band||""))+'</button>').join("")+'</div>'; }

@@ -207,14 +207,14 @@ function pwSpendEcon(e){ if(!cbtOn()) return; const c=S.cbt; if(e==="a"){ c.used
 // o: {title,sub,many,max,side,self,back}. Outside a shared encounter there's nobody to pick, so fn gets [].
 function pickTarget(o,fn){
  if(!o.enc&&!pwTB()) return fn([]);
- const enc=o.enc||tblEnc(), mine=o.mine||tblMine(), ally=o.side==="ally"; let sel=(o.sel||(S.tgt&&!ally?[S.tgt]:[])).filter(id=>enc.list.some(x=>x.id===id));
+ const enc=o.enc||tblEnc(), mine=o.mine||tblMine(), ally=o.side==="ally"; let sel=(o.sel||(S.tgt&&!ally?[S.tgt]:[])).filter(id=>enc.list.some(x=>x.id===id&&(ally||!x.dead)));
  if(!o.many) sel=sel.slice(0,1);
  const team=s=>s==="party"||s==="ally", us=team(mine.side||"party"), good=x=>(team(x.side)===us)===ally;
- const row=x=>{ const me=x.id===mine.id, on=sel.includes(x.id), down=x.pc?x.hp<=0:x.band==="Down"; return '<button class="dmrow s-'+esc(x.side||"foe")+(on?' tgt':'')+(down?' down':'')+'" data-pt="'+esc(x.id)+'" aria-pressed="'+on+'"><span class="ini">'+(x.init??'\u2013')+'</span><span class="sp"><b>'+esc(x.n)+(me?' <span class="tag">You</span>':'')+'</b><small>'+esc((x.conds||[]).join(", "))+'</small><i class="hpb"><i style="width:'+(x.pc?Math.max(0,Math.min(100,x.max?x.hp/x.max*100:0)):x.pct)+'%"></i></i></span><span class="hp"><small>'+(o.info||PIL?esc((o.info||dmInfo)(x.id)):x.pc?x.hp+' of '+x.max:esc(x.band||""))+'</small></span></button>'; };
+ const row=x=>{ const me=x.id===mine.id, on=sel.includes(x.id), down=x.pc?x.hp<=0:!x.pct; return '<button class="dmrow s-'+esc(x.side||"foe")+(on?' tgt':'')+(down?' down':'')+(x.dead?' dead':'')+'" data-pt="'+esc(x.id)+'" aria-pressed="'+on+'"><span class="ini">'+(x.init??'\u2013')+'</span><span class="sp"><b>'+esc(x.n)+(me?' <span class="tag">You</span>':'')+'</b><small>'+esc((x.conds||[]).join(", "))+'</small><i class="hpb"><i style="width:'+(x.pc?Math.max(0,Math.min(100,x.max?x.hp/x.max*100:0)):x.pct)+'%"></i></i></span><span class="hp"><small>'+(o.info||PIL?esc((o.info||dmInfo)(x.id)):x.dead?'Dead':x.pc?x.hp+' of '+x.max:esc(x.band||""))+'</small></span></button>'; };
  const draw=()=>{
-  const list=enc.list.filter(x=>x.id!==mine.id||ally||o.self), a=list.filter(good), b=list.filter(x=>!good(x));
+  const list=enc.list.filter(x=>x.id!==mine.id||ally||o.self), gone=ally?[]:list.filter(x=>x.dead), a=list.filter(x=>good(x)&&!gone.includes(x)), b=list.filter(x=>!good(x)&&!gone.includes(x));
   let h='<h2>'+esc(o.title||"Choose a target")+'</h2><p class="sm mut" style="margin:4px 0 10px">'+esc(o.sub||(o.many?"Tap everyone it affects"+(o.max?" (up to "+o.max+")":"")+", then continue.":"Tap a creature to continue."))+'</p>';
-  h+=(a.map(row).join("")||'<p class="sm mut">'+(ally?'No allies':'No enemies')+' in this encounter.</p>')+(b.length?'<details'+(a.length?'':' open')+'><summary>'+(ally?'Enemies':'Allies and others')+' ('+b.length+')</summary>'+b.map(row).join("")+'</details>':'');
+  h+=(a.map(row).join("")||'<p class="sm mut">'+(ally?'No allies':'No enemies')+' in this encounter.</p>')+(b.length?'<details'+(a.length?'':' open')+'><summary>'+(ally?'Enemies':'Allies and others')+' ('+b.length+')</summary>'+b.map(row).join("")+'</details>':'')+(gone.length?'<details><summary>Defeated ('+gone.length+')</summary>'+gone.map(row).join("")+'</details>':'');
   h+='<div class="acts">'+(o.back?'<button class="btn" id="ptBack">Back</button>':'')+'<button class="btn" id="ptNone">No target</button>'+(o.many?'<button class="btn pri" id="ptGo" style="margin-left:auto"'+(sel.length?'':' disabled')+'>Continue'+(sel.length?' with '+sel.length:'')+'</button>':'')+'</div>';
   openSheet(h);
   const done=ids=>{ if(ids.length&&!ally&&!o.enc){ S.tgt=ids[0]; persist(); } fn(ids); };
@@ -224,7 +224,7 @@ function pickTarget(o,fn){
  draw();
 }
 // what kind of target a spell wants, with the ones its text doesn't make clear
-const SPELL_SIDE={foe:["Counterspell","Dispel Magic","Power Word Kill","Maze","Silvery Barbs","Sleep","Color Spray","Telekinesis","True Strike","Green-Flame Blade"],ally:["Remove Curse","Raise Dead","Resurrection","Foresight","Fortune's Favor","Elemental Weapon","Life Transference","Flame Arrows","Dimension Door","Greater Restoration"],
+const SPELL_SIDE={foe:["Counterspell","Dispel Magic","Power Word Kill","Power Word Stun","Maze","Silvery Barbs","Sleep","Color Spray","Telekinesis","True Strike","Green-Flame Blade"],ally:["Remove Curse","Revivify","Raise Dead","Resurrection","True Resurrection","Foresight","Fortune's Favor","Elemental Weapon","Life Transference","Flame Arrows","Dimension Door","Greater Restoration"],
  none:["Light","Dancing Lights","Shape Water","Conjure Animals","Conjure Fey","Find Steed","Find Greater Steed","Silence","Rope Trick","Alarm","Major Image","Passwall","Move Earth","Gate","Spirit Shroud","Ashardalon's Stride","Tiny Servant","Animate Objects","Animate Dead","Immovable Object","Arcane Lock","Goodberry","Wall of Sand","Programmed Illusion","Simulacrum","Clone","Forbiddance","Create Homunculus","Crusader's Mantle","Magic Circle","Hallow","Planar Ally","Transport via Plants"]};
 function spellNeed(s,lv,mm){
  if(SPELL_SIDE.none.includes(s.n)) return {t:""}; const set=SPELL_SIDE.foe.includes(s.n)?"foe":SPELL_SIDE.ally.includes(s.n)?"ally":null;
